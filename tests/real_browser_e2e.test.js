@@ -802,20 +802,28 @@ async function runBrowserE2E() {
     await sleep(200);
 
     // ------------------------------------------------------------------------
-    // Step 13: Print Preview Workflow
+    // Step 13: Universal Bilingual Print Preview Workflow (Arabic & English)
     // ------------------------------------------------------------------------
     await client.eval(`{
       window._printCalled = false;
       window.print = () => { window._printCalled = true; };
       document.getElementById('btnPrint').click();
     }`);
+    await sleep(200);
+
+    const univModalOpen = await client.eval('document.getElementById("universalPrintModal")?.classList.contains("active")');
+    testAssert('Clicking global print button opens Universal Bilingual Print Modal', univModalOpen === true);
+
+    await client.eval('document.getElementById("btnExecuteUniversalPrint").click();');
     await sleep(300);
 
     const printCalled = await client.eval('window._printCalled');
     const printSubtitle = await client.eval('document.getElementById("printHeaderSubtitle")?.textContent');
-    testAssert('Clicking print button prepares print header and triggers window.print()',
-      printCalled === true && Boolean(printSubtitle && printSubtitle.length > 5)
+    const mountHasHtml = await client.eval('(document.getElementById("corporatePrintMount")?.innerHTML || "").length > 100');
+    testAssert('Executing universal print prepares corporate print sheet & header and triggers window.print()',
+      printCalled === true && Boolean(printSubtitle && printSubtitle.length > 5) && mountHasHtml === true
     );
+    await client.eval('window.dispatchEvent(new Event("afterprint"));');
 
     // ------------------------------------------------------------------------
     // Step 14: CSV Export Execution

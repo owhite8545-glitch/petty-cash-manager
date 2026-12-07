@@ -11,9 +11,12 @@
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet">
   <meta name="theme-color" content="#1e3a8a" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=20261109_v5" />
+  <link rel="stylesheet" href="styles.css?v=20261207_bilingual_print" />
 </head>
 <body class="senior-friendly">
+  <!-- Dedicated Official Corporate Bilingual Print Mount (Renders pure AR/EN ERP statements) -->
+  <div id="corporatePrintMount" class="only-print corporate-print-mount" aria-hidden="true"></div>
+
   <!-- Official Print-Only Header (Appears on Paper/PDF when printing any report) -->
   <div class="only-print print-report-header">
     <div style="display: flex; align-items: center; gap: 14px;">
@@ -358,6 +361,9 @@
           </div>
 
           <div class="toolbar-left">
+            <button type="button" id="btnPrintDailyTab" class="btn-corporate-print" title="طباعة كشف اليومية بالعربي أو الإنجليزي">
+              🖨️ طباعة اليومية
+            </button>
             <button type="button" id="btnToggleDetailedCols" class="btn btn-sm btn-outline" title="إظهار أو إخفاء الأعمدة الإضافية لتبسيط الشاشة">
               👁️ إظهار تفاصيل إضافية (العهدة وآخر استلام)
             </button>
@@ -424,6 +430,10 @@
               <option value="invoices">الجدول يعرض: 🧾 الفواتير المقدمة</option>
               <option value="both">الجدول يعرض: الفلوس + الفواتير معاً</option>
             </select>
+
+            <button type="button" id="btnPrintMonthlyTab" class="btn-corporate-print" title="طباعة الكشف الشهري المجمع بالعربي أو الإنجليزي">
+              🖨️ طباعة كشف الشهر
+            </button>
           </div>
         </div>
 
@@ -478,7 +488,7 @@
     <!-- ==================== TAB 3: DAILY CASH DISTRIBUTION SHEET (DAILY CASH SHEET) ==================== -->
     <section id="tab-dispatch" class="tab-section">
       <!-- Header Card with Language Toggle and Actions -->
-      <div class="card monthly-header-card">
+      <div class="card monthly-header-card no-print">
         <div class="monthly-title-row" style="flex-wrap: wrap; gap: 16px;">
           <div>
             <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
@@ -602,7 +612,7 @@
                 </tr>
                 <tr>
                   <td><strong id="printCorpCurrencyLbl">العملة:</strong></td>
-                  <td><strong>ريال قطري (QAR)</strong></td>
+                  <td><strong id="printCorpCurrencyVal">ريال قطري (QAR)</strong></td>
                 </tr>
                 <tr>
                   <td><strong id="printCorpCopyLbl">النسخة:</strong></td>
@@ -905,6 +915,10 @@
               <option value="cash">عرض: 💵 الفلوس المستلمة</option>
               <option value="invoices">عرض: 🧾 الفواتير المقدمة</option>
             </select>
+
+            <button type="button" id="btnPrintAnnualTab" class="btn-corporate-print" title="طباعة التقرير السنوي وتجميع الشهور بالعربي أو الإنجليزي">
+              🖨️ طباعة التقرير السنوي
+            </button>
           </div>
         </div>
 
@@ -1015,8 +1029,11 @@
                 <button class="pill" data-pmfilter="active">💵 عليهم أو لهم رصيد (<span id="pmCountActive">0</span>)</button>
               </div>
             </div>
-            <div class="toolbar-left">
+            <div class="toolbar-left" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
               <span class="text-muted" style="font-weight: 700; font-size: 0.88rem;">💡 يمكنك تعديل الاسم ورقم اللوحة في الجدول مباشرة</span>
+              <button type="button" id="btnPrintPeopleTab" class="btn-corporate-print" title="طباعة دليل الأسماء وموقف العهد بالعربي أو الإنجليزي">
+                🖨️ طباعة قائمة الأسماء
+              </button>
             </div>
           </div>
 
@@ -1048,8 +1065,11 @@
             <h2>🏢 عهدة الشركة الكبيرة وتسوية كشوف الفواتير الرسمية</h2>
             <p class="text-muted">متابعة دفعات العهدة المستلمة من الشركة وتصفيتها بكشوف الفواتير المعتمدة (حساب عهدة الشركة مستقل تماماً عن السائقين)</p>
           </div>
-          <div class="monthly-controls no-print">
-            <button id="btnPrintReplenishment" class="btn-corporate-print" title="طباعة كشف تصنيف الفواتير لتقديمه للشركة">
+          <div class="monthly-controls no-print" style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" id="btnPrintCustodyTab" class="btn-corporate-print" title="طباعة سجل عهدة الشركة والخزنة بالعربي أو الإنجليزي">
+              🖨️ طباعة سجل العهدة
+            </button>
+            <button id="btnPrintReplenishment" class="btn-corporate-print" style="background: #1e3a8a !important;" title="طباعة كشف تصنيف الفواتير لتقديمه للشركة">
               📄 كشف تصنيف الفواتير والطلب
             </button>
           </div>
@@ -1733,42 +1753,48 @@
 
   <!-- ==================== MODAL: REPLENISHMENT STATEMENT (استعاضة العهدة) ==================== -->
   <div id="replenishmentModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="كشف استعاضة العهدة">
-    <div class="modal-card voucher-modal-card" style="max-width: 800px;">
-      <div class="modal-header no-print">
-        <h3>📄 كشف تصفية وطلب استعاضة العهدة النقدية للإدارة المالية</h3>
-        <button id="btnCloseReplenishmentModal" class="btn-close">✕</button>
+    <div class="modal-card voucher-modal-card" style="max-width: 840px;">
+      <div class="modal-header no-print" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+        <h3 id="repModalHeaderTitle" style="margin: 0;">📄 كشف تصفية وطلب استعاضة العهدة النقدية للإدارة المالية</h3>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div class="dispatch-lang-switch no-print" role="group" aria-label="Replenishment Language Selector">
+            <button type="button" id="btnRepLangAr" class="btn btn-sm btn-lang active" title="عرض وطباعة باللغة العربية">🇸🇦 عربي</button>
+            <button type="button" id="btnRepLangEn" class="btn btn-sm btn-lang" title="Preview & Print in English">🇬🇧 English</button>
+          </div>
+          <button id="btnCloseReplenishmentModal" class="btn-close">✕</button>
+        </div>
       </div>
       <div class="modal-body" id="replenishmentPrintArea">
-        <div class="voucher-box">
+        <div class="voucher-box" id="repPreviewBox">
           <div class="voucher-top">
             <div>
-              <h2>كشف تسوية واستعاضة صندوق العهدة النقدية (Petty Cash)</h2>
+              <h2 id="repDocMainTitle">كشف تسوية واستعاضة صندوق العهدة النقدية (Petty Cash)</h2>
               <p id="repPeriodSubtitle">الفترة المحاسبية: -</p>
             </div>
-            <div class="voucher-currency-badge">العملة: ريال قطري (QAR)</div>
+            <div class="voucher-currency-badge" id="repCurrencyBadge">العملة: ريال قطري (QAR)</div>
           </div>
           <table class="voucher-table" style="margin-bottom: 16px;">
             <tr>
-              <th>إجمالي العهدة المستلمة:</th>
+              <th id="repLblReceived">إجمالي العهدة المستلمة:</th>
               <td id="repTotalReceived" class="rep-val-green">0 ر.ق</td>
-              <th>إجمالي المنصرف للسائقين:</th>
+              <th id="repLblDistributed">إجمالي المنصرف للسائقين:</th>
               <td id="repTotalDistributed" class="rep-val-blue">0 ر.ق</td>
             </tr>
             <tr>
-              <th>إجمالي الفواتير المقدمة:</th>
+              <th id="repLblInvoices">إجمالي الفواتير المقدمة:</th>
               <td id="repTotalInvoices" class="rep-val-purple">0 ر.ق</td>
-              <th>الكاش المتبقي بالخزنة:</th>
+              <th id="repLblRemaining">الكاش المتبقي بالخزنة:</th>
               <td id="repCashRemaining" class="rep-val-main">0 ر.ق</td>
             </tr>
           </table>
 
-          <h4 style="margin: 14px 0 8px; color: var(--primary);">ملخص بنود المصروفات والفواتير:</h4>
+          <h4 id="repBreakdownHeading" style="margin: 14px 0 8px; color: var(--primary);">ملخص بنود المصروفات والفواتير:</h4>
           <table class="voucher-table">
             <thead>
               <tr class="rep-head-row">
-                <th>البند / نوع المصروف</th>
-                <th>قيمة الفواتير المقدمة (ر.ق)</th>
-                <th>النسبة من الإجمالي</th>
+                <th id="repColCategory">البند / نوع المصروف</th>
+                <th id="repColAmount">قيمة الفواتير المقدمة (ر.ق)</th>
+                <th id="repColPercent">النسبة من الإجمالي</th>
               </tr>
             </thead>
             <tbody id="repCategoryBreakdownBody"></tbody>
@@ -1776,21 +1802,22 @@
 
           <div class="voucher-signatures" style="margin-top: 24px;">
             <div class="sig-block">
-              <p>مسؤول العهدة والصندوق</p>
+              <p id="repSig1">مسؤول العهدة والصندوق</p>
               <div class="sig-line">.........................................</div>
             </div>
             <div class="sig-block">
-              <p>مراجع الحسابات</p>
+              <p id="repSig2">مراجع الحسابات</p>
               <div class="sig-line">.........................................</div>
             </div>
             <div class="sig-block">
-              <p>اعتماد الإدارة المالية / المدير العام</p>
+              <p id="repSig3">اعتماد الإدارة المالية / المدير العام</p>
               <div class="sig-line">.........................................</div>
             </div>
           </div>
         </div>
-        <div class="modal-btn-row no-print" style="margin-top: 14px; justify-content: flex-end;">
-          <button type="button" id="btnPrintReplenishmentNow" class="btn-corporate-print">🖨️ طباعة كشف الاستعاضة</button>
+        <div class="modal-btn-row no-print" style="margin-top: 14px; justify-content: flex-end; gap: 10px; flex-wrap: wrap;">
+          <button type="button" id="btnPrintReplenishmentNow" class="btn-corporate-print">🖨️ طباعة بالعربي (Print Arabic)</button>
+          <button type="button" id="btnPrintReplenishmentEnNow" class="btn-corporate-print" style="background: #1e3a8a !important; border-color: #2563eb !important;">🖨️ طباعة بالإنجليزي (Print English)</button>
         </div>
       </div>
     </div>
@@ -1874,63 +1901,70 @@
 
   <!-- ==================== MODAL: PRINTABLE PETTY CASH VOUCHER ==================== -->
   <div id="voucherModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="سند توقيع واستلام العهدة">
-    <div class="modal-card voucher-modal-card">
-      <div class="modal-header no-print">
-        <h3>🧾 سند استلام نقدية وتصفية فواتير (Petty Cash)</h3>
-        <button id="btnCloseVoucherModal" class="btn-close">✕</button>
+    <div class="modal-card voucher-modal-card" style="max-width: 820px;">
+      <div class="modal-header no-print" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+        <h3 id="voucherModalHeaderTitle" style="margin: 0;">🧾 سند استلام نقدية وتصفية فواتير (Petty Cash)</h3>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div class="dispatch-lang-switch no-print" role="group" aria-label="Voucher Language Selector">
+            <button type="button" id="btnVoucherLangAr" class="btn btn-sm btn-lang active" title="عرض وطباعة باللغة العربية">🇸🇦 عربي</button>
+            <button type="button" id="btnVoucherLangEn" class="btn btn-sm btn-lang" title="Preview & Print in English">🇬🇧 English</button>
+          </div>
+          <button id="btnCloseVoucherModal" class="btn-close">✕</button>
+        </div>
       </div>
       <div class="modal-body" id="voucherPrintableArea">
-        <div class="voucher-box">
+        <div class="voucher-box" id="voucherPreviewBox">
           <div class="voucher-top">
             <div>
-              <h3>سند عُهدة نقدية وتصفية فواتير (Petty Cash)</h3>
+              <h3 id="vDocMainTitle">سند عُهدة نقدية وتصفية فواتير (Petty Cash)</h3>
               <p id="vPeriodText">تاريخ السند: -</p>
             </div>
-            <div class="voucher-currency-badge">العملة: ريال قطري (QAR)</div>
+            <div class="voucher-currency-badge" id="vCurrencyBadge">العملة: ريال قطري (QAR)</div>
           </div>
           <table class="voucher-table">
             <tr>
-              <th>اسم المستلم:</th>
+              <th id="vLblPersonName">اسم المستلم:</th>
               <td id="vPersonName">-</td>
-              <th>الفئة / الرقم:</th>
+              <th id="vLblPersonRole">الفئة / الرقم:</th>
               <td id="vPersonRole">-</td>
             </tr>
             <tr>
-              <th>رقم السيارة / القسم:</th>
+              <th id="vLblPersonMeta">رقم السيارة / القسم:</th>
               <td id="vPersonMeta">-</td>
-              <th>الفترة المحاسبية:</th>
+              <th id="vLblScope">الفترة المحاسبية:</th>
               <td id="vScopeLabel">-</td>
             </tr>
             <tr>
-              <th>💵 إجمالي المبالغ المستلمة:</th>
+              <th id="vLblTotalCash">💵 إجمالي المبالغ المستلمة:</th>
               <td id="vTotalCash" class="v-val-green">0 ر.ق</td>
-              <th>🧾 إجمالي الفواتير المقدمة:</th>
+              <th id="vLblTotalInv">🧾 إجمالي الفواتير المقدمة:</th>
               <td id="vTotalInv" class="v-val-purple">0 ر.ق</td>
             </tr>
             <tr>
-              <th>↩️ إجمالي الكاش المرتجع باليد:</th>
+              <th id="vLblTotalRet">↩️ إجمالي الكاش المرتجع باليد:</th>
               <td id="vTotalRet" class="v-val-blue">0 ر.ق</td>
-              <th>⚖️ الصافي / المتبقي في العهدة:</th>
+              <th id="vLblNetStatus">⚖️ الصافي / المتبقي في العهدة:</th>
               <td id="vNetStatus" class="v-val-bold">0 ر.ق</td>
             </tr>
           </table>
           <div class="voucher-signatures">
             <div class="sig-block">
-              <p>توقيع المستلم (السائق / الموظف)</p>
+              <p id="vSig1">توقيع المستلم (السائق / الموظف)</p>
               <div class="sig-line">.........................................</div>
             </div>
             <div class="sig-block">
-              <p>مسؤول العهدة والحركة (Petty Cash)</p>
+              <p id="vSig2">مسؤول العهدة والحركة (Petty Cash)</p>
               <div class="sig-line">.........................................</div>
             </div>
             <div class="sig-block">
-              <p>اعتماد المحاسب / الإدارة</p>
+              <p id="vSig3">اعتماد المحاسب / الإدارة</p>
               <div class="sig-line">.........................................</div>
             </div>
           </div>
         </div>
-        <div class="modal-btn-row no-print" style="margin-top:14px; justify-content:flex-end;">
-          <button type="button" id="btnPrintVoucherNow" class="btn-corporate-print">🖨️ طباعة السند للتوقيع</button>
+        <div class="modal-btn-row no-print" style="margin-top:14px; justify-content:flex-end; gap: 10px; flex-wrap: wrap;">
+          <button type="button" id="btnPrintVoucherNow" class="btn-corporate-print">🖨️ طباعة السند بالعربي (Print Arabic)</button>
+          <button type="button" id="btnPrintVoucherEnNow" class="btn-corporate-print" style="background: #1e3a8a !important; border-color: #2563eb !important;">🖨️ طباعة السند بالإنجليزي (Print English)</button>
         </div>
       </div>
     </div>
@@ -2312,9 +2346,122 @@
     </div>
   </div>
 
+  <!-- Universal Bilingual Corporate Print Modal (Tabs 1 to 8) -->
+  <div id="universalPrintModal" class="modal-overlay hidden no-print" role="dialog" aria-labelledby="universalPrintModalTitle" aria-modal="true">
+    <div class="modal-card" style="max-width: 660px; width: 95%;">
+      <div class="modal-header" style="background: linear-gradient(135deg, #0f172a, #1e3a8a); color: #fff;">
+        <h3 id="universalPrintModalTitle" style="margin: 0; color: #fff;">🖨️ إعدادات الطباعة الرسمية — عربي / English</h3>
+        <button type="button" id="btnCloseUniversalPrintModal" class="modal-close-btn" style="color: #fff;" aria-label="إغلاق">✕</button>
+      </div>
+      <div class="modal-body" style="max-height: 78vh; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-top: 14px;">
+
+        <!-- Report Target Summary Banner -->
+        <div id="universalPrintReportBadge" style="background: #eff6ff; border: 1.5px solid #bfdbfe; border-radius: 8px; padding: 10px 14px; color: #1e3a8a; font-weight: 800; font-size: 0.96rem;">
+          📄 التقرير المحدد للطباعة: -
+        </div>
+
+        <!-- SECTION 1: Print Language (Arabic vs English) -->
+        <div style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1.5px solid var(--primary);">
+          <strong style="color: var(--text-color); font-size: 1rem; display: block; margin-bottom: 8px;">🌐 1. اختر لغة التقرير المطبوع (Print Language):</strong>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
+            <label class="radio-pill univ-lang-option" style="padding: 10px 14px; border: 2px solid var(--border-color); border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 8px; background: var(--bg-card);">
+              <input type="radio" name="univPrintLang" value="ar" checked style="width: 18px; height: 18px;" />
+              <div>
+                <strong style="display: block; font-size: 0.98rem;">🇸🇦 العربية (Arabic - RTL)</strong>
+                <small class="text-muted">ترويسة وجداول وتفقيط رسمي بالعربي</small>
+              </div>
+            </label>
+            <label class="radio-pill univ-lang-option" style="padding: 10px 14px; border: 2px solid var(--border-color); border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 8px; background: var(--bg-card);">
+              <input type="radio" name="univPrintLang" value="en" style="width: 18px; height: 18px;" />
+              <div>
+                <strong style="display: block; font-size: 0.98rem;">🇬🇧 الإنجليزية (English - LTR)</strong>
+                <small class="text-muted">Full English corporate statement & names</small>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- SECTION 2: Page Orientation -->
+        <div style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border-color);">
+          <strong style="color: var(--text-color); font-size: 0.95rem; display: block; margin-bottom: 8px;">📄 2. اتجاه الورقة (Page Orientation):</strong>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
+            <label class="radio-pill" style="padding: 8px 12px; border: 1.5px solid var(--border-color); border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 8px; background: var(--bg-card);">
+              <input type="radio" name="univPrintOrientation" value="portrait" checked />
+              <span><strong>📄 عمودي (A4 Portrait)</strong></span>
+            </label>
+            <label class="radio-pill" style="padding: 8px 12px; border: 1.5px solid var(--border-color); border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 8px; background: var(--bg-card);">
+              <input type="radio" name="univPrintOrientation" value="landscape" />
+              <span><strong>🖼️ أفقي عريض (A4 Landscape)</strong></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- SECTION 3 (Contextual for Tab 1 Daily): Active vs Full Roster -->
+        <div id="univDailyScopeSection" class="hidden" style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border-color);">
+          <strong style="color: var(--text-color); font-size: 0.95rem; display: block; margin-bottom: 8px;">👥 3. نطاق الأسماء في كشف اليومية (Daily Rows Scope):</strong>
+          <div style="display: flex; flex-direction: column; gap: 8px;">
+            <label class="radio-pill" style="padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 8px; background: var(--bg-card);">
+              <input type="radio" name="univDailyScope" value="active" checked />
+              <span><strong>✅ الحركات النشطة اليوم فقط</strong> (من استلم نقدية أو قدم فاتورة أو ملاحظة اليوم)</span>
+            </label>
+            <label class="radio-pill" style="padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 8px; background: var(--bg-card);">
+              <input type="radio" name="univDailyScope" value="all" />
+              <span><strong>📋 القائمة الكاملة</strong> (طباعة جميع الأسماء حسب الفلتر الحالي شاملة الخانات الفارغة)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- SECTION 4: Font Size & Density -->
+        <div style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border-color);">
+          <strong style="color: var(--text-color); font-size: 0.95rem; display: block; margin-bottom: 6px;">📐 مقاس وحجم الخط للطباعة (Scale / Density):</strong>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <label class="radio-pill" style="flex: 1; min-width: 135px; padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.88rem; background: var(--bg-card);">
+              <input type="radio" name="univPrintScale" value="normal" checked />
+              <span><strong>قياسي (100%)</strong></span>
+            </label>
+            <label class="radio-pill" style="flex: 1; min-width: 135px; padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.88rem; background: var(--bg-card);">
+              <input type="radio" name="univPrintScale" value="compact" />
+              <span><strong>مدمج لصفحة واحدة (85%)</strong></span>
+            </label>
+            <label class="radio-pill" style="flex: 1; min-width: 135px; padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.88rem; background: var(--bg-card);">
+              <input type="radio" name="univPrintScale" value="large" />
+              <span><strong>115% كبير</strong></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- SECTION 5: Official Header, Tafqeet & Approvals -->
+        <div style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border-color);">
+          <strong style="color: var(--text-color); font-size: 0.95rem; display: block; margin-bottom: 8px;">✍️ العناصر الرسمية في الورقة المطبوعة:</strong>
+          <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+            <label class="checkbox-label" style="font-size: 0.88rem; cursor: pointer;">
+              <input type="checkbox" id="chkUnivPrintKpis" checked />
+              <span>شريط ملخص الأرقام (Summary Strip)</span>
+            </label>
+            <label class="checkbox-label" style="font-size: 0.88rem; cursor: pointer;">
+              <input type="checkbox" id="chkUnivPrintTafqeet" checked />
+              <span>التفقيط بالحروف (Amount in Words)</span>
+            </label>
+            <label class="checkbox-label" style="font-size: 0.88rem; cursor: pointer;">
+              <input type="checkbox" id="chkUnivPrintSignatures" checked />
+              <span>مربعات التوقيع والختم الرسمي (Signatures & Seal)</span>
+            </label>
+          </div>
+        </div>
+
+      </div>
+      <div class="modal-btn-row" style="padding: 12px 18px 16px; display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--border-color);">
+        <button type="button" id="btnCancelUniversalPrintModal" class="btn btn-outline" style="min-width: 100px;">إلغاء</button>
+        <button type="button" id="btnExecuteUniversalPrint" class="btn btn-primary" style="padding: 9px 26px; font-weight: 800; font-size: 1.02rem;">
+          🖨️ بدء الطباعة الآن (Print Now)
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toastContainer" class="toast-container no-print"></div>
 
-  <script src="app.js?v=20261113_v2"></script>
+  <script src="app.js?v=20261207_bilingual_print"></script>
 </body>
 </html>

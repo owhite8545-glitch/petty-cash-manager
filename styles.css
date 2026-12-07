@@ -5325,3 +5325,298 @@ body.dark-mode .tanker-daily-pill {
   border-color: #059669 !important;
   color: #86efac !important;
 }
+
+/* ============================================================================
+   UNIVERSAL BILINGUAL CORPORATE PRINT ENGINE (ARABIC RTL & ENGLISH LTR)
+   Official ERP Print Typography, Matrix Fitting, Vouchers & 3-Tier Approvals
+   ============================================================================ */
+
+#corporatePrintMount {
+  display: none;
+}
+
+.univ-lang-option:has(input:checked) {
+  border-color: #2563eb !important;
+  background: rgba(37, 99, 235, 0.08) !important;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+
+#voucherPreviewBox[dir="ltr"],
+#repPreviewBox[dir="ltr"] {
+  direction: ltr;
+  text-align: left;
+}
+
+#voucherPreviewBox[dir="ltr"] .voucher-table th,
+#voucherPreviewBox[dir="ltr"] .voucher-table td,
+#repPreviewBox[dir="ltr"] .voucher-table th,
+#repPreviewBox[dir="ltr"] .voucher-table td {
+  text-align: left;
+}
+
+@media print {
+  /* Isolate Dedicated Corporate Print Mount when printing any tab/voucher/modal */
+  body.printing-corporate-sheet .app-header,
+  body.printing-corporate-sheet .app-nav,
+  body.printing-corporate-sheet .app-main,
+  body.printing-corporate-sheet .print-report-header,
+  body.printing-corporate-sheet .modal-overlay,
+  body.printing-corporate-sheet .toast-container,
+  body.printing-corporate-sheet #backupReminderBanner,
+  body.printing-corporate-sheet #calculatorWidget {
+    display: none !important;
+  }
+
+  body.printing-corporate-sheet #corporatePrintMount {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .corp-print-sheet {
+    width: 100% !important;
+    max-width: 100% !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-sizing: border-box !important;
+  }
+
+  .corp-print-sheet[dir="ltr"] {
+    direction: ltr !important;
+    text-align: left !important;
+  }
+
+  .corp-print-sheet[dir="rtl"] {
+    direction: rtl !important;
+    text-align: right !important;
+  }
+
+  .corp-print-section-title {
+    background: #f1f5f9 !important;
+    color: #0f172a !important;
+    border: 1.5px solid #0f172a !important;
+    border-bottom: none !important;
+    padding: 5px 10px !important;
+    font-size: 9pt !important;
+    font-weight: 800 !important;
+    margin: 10px 0 0 0 !important;
+    page-break-after: avoid !important;
+  }
+
+  .corp-print-table {
+    width: 100% !important;
+    max-width: 100% !important;
+    border-collapse: collapse !important;
+    border: 2px solid #0f172a !important;
+    font-size: 8.5pt !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-sizing: border-box !important;
+    margin: 0 !important;
+  }
+
+  .corp-print-table th {
+    background: #f1f5f9 !important;
+    color: #0f172a !important;
+    border: 1px solid #334155 !important;
+    padding: 5px 6px !important;
+    font-weight: 800 !important;
+    font-size: 8.3pt !important;
+    vertical-align: middle !important;
+  }
+
+  .corp-print-table td {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+    padding: 4px 6px !important;
+    vertical-align: middle !important;
+    overflow-wrap: break-word !important;
+    word-break: normal !important;
+  }
+
+  .corp-print-table tbody tr:nth-child(even) td {
+    background: #fcfcfd !important;
+  }
+
+  .corp-print-table tfoot td {
+    background: #f8fafc !important;
+    color: #0f172a !important;
+    border-top: 2px solid #0f172a !important;
+    border-bottom: 3px double #0f172a !important;
+    font-weight: 800 !important;
+    font-size: 9pt !important;
+    padding: 6px 7px !important;
+  }
+
+  .corp-num {
+    font-variant-numeric: tabular-nums !important;
+    white-space: nowrap !important;
+  }
+
+  .corp-text-green { color: #15803d !important; font-weight: 800 !important; }
+  .corp-text-blue { color: #1d4ed8 !important; font-weight: 800 !important; }
+  .corp-text-purple { color: #6d28d9 !important; font-weight: 800 !important; }
+  .corp-text-amber { color: #b45309 !important; font-weight: 800 !important; }
+  .corp-text-red { color: #b91c1c !important; font-weight: 800 !important; }
+  .corp-text-muted { color: #475569 !important; }
+
+  /* Compact Matrix Print Layout (Tab 2 Monthly 31-Day Grid & Tab 5 Annual 12-Month Grid) */
+  .corp-print-matrix-table {
+    width: 100% !important;
+    max-width: 100% !important;
+    table-layout: fixed !important;
+    border-collapse: collapse !important;
+    border: 2px solid #0f172a !important;
+    font-size: 5.7pt !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .corp-print-matrix-table.is-annual-matrix {
+    font-size: 7.6pt !important;
+  }
+
+  .corp-print-matrix-table th,
+  .corp-print-matrix-table td {
+    border: 1px solid #94a3b8 !important;
+    padding: 2px 1px !important;
+    text-align: center !important;
+    vertical-align: middle !important;
+    font-variant-numeric: tabular-nums !important;
+    overflow: hidden !important;
+  }
+
+  .corp-print-matrix-table th {
+    background: #f1f5f9 !important;
+    color: #0f172a !important;
+    font-weight: 800 !important;
+  }
+
+  .corp-print-matrix-table th.col-matrix-name,
+  .corp-print-matrix-table td.col-matrix-name {
+    text-align: start !important;
+    padding-inline: 4px !important;
+    white-space: normal !important;
+    overflow-wrap: break-word !important;
+    font-weight: 700 !important;
+  }
+
+  .corp-print-matrix-table tr.corp-matrix-rec-row td {
+    background: #ecfdf5 !important;
+    color: #065f46 !important;
+    font-weight: 800 !important;
+  }
+
+  .corp-print-matrix-table tr.corp-matrix-dist-row td {
+    background: #eff6ff !important;
+    color: #1e3a8a !important;
+    font-weight: 800 !important;
+  }
+
+  .corp-print-matrix-table tr.corp-matrix-diff-row td {
+    background: #fffbeb !important;
+    font-weight: 800 !important;
+  }
+
+  .corp-print-matrix-table tfoot td {
+    background: #f1f5f9 !important;
+    color: #0f172a !important;
+    border-top: 2px solid #0f172a !important;
+    border-bottom: 3px double #0f172a !important;
+    font-weight: 800 !important;
+    padding: 4px 2px !important;
+  }
+
+  /* Voucher Key-Value Summary Box inside Corporate Print Mount */
+  .corp-voucher-kv-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    border: 2px solid #0f172a !important;
+    border-top: 1px solid #0f172a !important;
+    font-size: 9.5pt !important;
+    margin: 0 !important;
+  }
+
+  .corp-voucher-kv-table th {
+    background: #f1f5f9 !important;
+    color: #0f172a !important;
+    border: 1px solid #334155 !important;
+    padding: 7px 10px !important;
+    font-weight: 800 !important;
+    width: 22% !important;
+  }
+
+  .corp-voucher-kv-table td {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #334155 !important;
+    padding: 7px 10px !important;
+    font-weight: 700 !important;
+    width: 28% !important;
+  }
+
+  .corp-summary-callout {
+    border: 1.5px solid #0f172a !important;
+    border-top: none !important;
+    background: #f8fafc !important;
+    padding: 7px 12px !important;
+    font-size: 8.8pt !important;
+    font-weight: 700 !important;
+    color: #0f172a !important;
+  }
+
+  /* Universal Scale & Visibility Modifiers (Applies to Corporate Sheet & Tab 3 Dispatch) */
+  body.print-scale-compact #corporatePrintMount .corp-print-table,
+  body.print-scale-compact #corporatePrintMount .corp-print-table th,
+  body.print-scale-compact #corporatePrintMount .corp-print-table td,
+  body.print-scale-compact #tab-dispatch .dispatch-table-corporate,
+  body.print-scale-compact #tab-dispatch .dispatch-table-corporate th,
+  body.print-scale-compact #tab-dispatch .dispatch-table-corporate td {
+    font-size: 7.4pt !important;
+    padding: 2.5px 4px !important;
+  }
+
+  body.print-scale-compact #corporatePrintMount .corp-print-matrix-table {
+    font-size: 5.8pt !important;
+  }
+  body.print-scale-compact #corporatePrintMount .corp-print-matrix-table.is-annual-matrix {
+    font-size: 6.8pt !important;
+  }
+
+  body.print-scale-large #corporatePrintMount .corp-print-table,
+  body.print-scale-large #corporatePrintMount .corp-print-table th,
+  body.print-scale-large #corporatePrintMount .corp-print-table td,
+  body.print-scale-large #tab-dispatch .dispatch-table-corporate,
+  body.print-scale-large #tab-dispatch .dispatch-table-corporate th,
+  body.print-scale-large #tab-dispatch .dispatch-table-corporate td {
+    font-size: 9.8pt !important;
+    padding: 6px 8px !important;
+  }
+
+  body.print-scale-large #corporatePrintMount .corp-print-matrix-table {
+    font-size: 7.2pt !important;
+  }
+  body.print-scale-large #corporatePrintMount .corp-print-matrix-table.is-annual-matrix {
+    font-size: 8.6pt !important;
+  }
+
+  body.hide-print-kpis #corporatePrintMount .dispatch-reconciliation-strip,
+  body.hide-print-kpis #tab-dispatch .dispatch-reconciliation-strip {
+    display: none !important;
+  }
+
+  body.hide-print-tafqeet #corporatePrintMount .dispatch-tafqeet-strip,
+  body.hide-print-tafqeet #dispatchTafqeetStrip {
+    display: none !important;
+  }
+
+  body.hide-print-signatures #corporatePrintMount .dispatch-corporate-signoff,
+  body.hide-print-signatures #dispatchCorporateSignoff {
+    display: none !important;
+  }
+}
