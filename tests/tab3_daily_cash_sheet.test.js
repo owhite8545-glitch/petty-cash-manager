@@ -16,8 +16,8 @@ const path = require('path');
 const fs = require('fs');
 const vm = require('vm');
 
-const appPath = path.join(__dirname, '..', 'app.js');
-const appCode = fs.readFileSync(appPath, 'utf8');
+const { loadAppBundleSource } = require('./_load_app_bundle.js');
+const appCode = loadAppBundleSource(path.join(__dirname, '..'));
 
 const storage = {};
 const sandbox = {

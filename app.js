@@ -6,15 +6,28 @@
 const OLD_STORAGE_KEY = 'petty_cash_manager_v1';
 const STORAGE_KEY = 'petty_cash_clean_v2';
 
-const ARABIC_MONTHS = [
-  '',
-  'يناير', 'فبراير', 'مارس', 'إبريل', 'مايو', 'يونيو',
-  'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
-];
 
-const ARABIC_DAYS = [
-  'الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'
-];
+// Modular Architecture Bootstrap: In Browser/VM, js/*.js scripts load into global scope before app.js.
+// In Node.js test environments, auto-load shared pure modules seamlessly.
+if (typeof require === 'function' && typeof toCents === 'undefined') {
+  Object.assign(globalThis, require('./js/money-and-format.js'));
+}
+if (typeof require === 'function' && typeof transliterateArabicNameToEnglish === 'undefined') {
+  Object.assign(globalThis, require('./js/i18n-translator.js'));
+}
+if (typeof require === 'function' && typeof erpAlert === 'undefined') {
+  Object.assign(globalThis, require('./js/erp-dialogs.js'));
+}
+if (typeof require === 'function' && typeof createStyledXlsxWorkbook === 'undefined') {
+  Object.assign(globalThis, require('./js/xlsx-exporter.js'));
+}
+if (typeof require === 'function' && typeof computeOverdueCustodyAlerts === 'undefined') {
+  Object.assign(globalThis, require('./js/aging-alerts.js'));
+}
+if (typeof require === 'function' && typeof computeAnnualChartsData === 'undefined') {
+  Object.assign(globalThis, require('./js/insights-charts.js'));
+}
+
 
 function createCleanData() {
   return {
@@ -101,6 +114,9 @@ const state = {
   voucherPersonId: null,
   replenishmentLang: 'ar',
   universalPrintTargetTab: null,
+  agingThresholdDays: 7,
+  agingExpanded: false,
+  annualChartsCollapsed: false,
   data: createCleanData()
 };
 
@@ -273,7 +289,7 @@ function saveState(skipUndo = false) {
   } catch (err) {
     console.error('Failed to save state:', err);
     if (err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED')) {
-      alert('⚠️ تحذير: ذاكرة المتصفح ممتلئة ولا يمكن حفظ التعديل الأخير! يرجى الضغط على زر "نسخة احتياطية" من أعلى الصفحة وتنزيل ملف الحفظ فوراً.');
+      erpAlert('⚠️ تحذير: ذاكرة المتصفح ممتلئة ولا يمكن حفظ التعديل الأخير! يرجى الضغط على زر "الحفظ والبيانات" من أعلى الصفحة وتنزيل ملف النسخة الاحتياطية فوراً.');
     }
   }
 }
@@ -331,145 +347,6 @@ function checkBackupReminder() {
   }
 }
 
-// ============================================================================
-// Financial Arithmetic Engine (Integer Minor Units - Qatari Dirhams / Cents)
-// Prevents floating-point accumulation errors (e.g. 1,000 x 0.01 = 10.00 exactly)
-// ============================================================================
-
-function toCents(val) {
-  if (val === null || val === undefined || val === '') return 0;
-  const num = typeof val === 'number' ? val : parseFloat(String(val).replace(/,/g, '').trim());
-  if (isNaN(num) || !isFinite(num)) return 0;
-  return Math.round(num * 100);
-}
-
-function fromCents(cents) {
-  if (isNaN(cents) || !isFinite(cents)) return 0;
-  return Number((cents / 100).toFixed(2));
-}
-
-function addMoney(a, b) {
-  return fromCents(toCents(a) + toCents(b));
-}
-
-function subMoney(a, b) {
-  return fromCents(toCents(a) - toCents(b));
-}
-
-function mulMoney(val, factor) {
-  return fromCents(Math.round(toCents(val) * factor));
-}
-
-function sumMoney(items, extractor) {
-  let centsSum = 0;
-  if (Array.isArray(items)) {
-    for (let i = 0; i < items.length; i++) {
-      const val = extractor ? extractor(items[i]) : items[i];
-      centsSum += toCents(val);
-    }
-  }
-  return fromCents(centsSum);
-}
-
-function validateMonetaryInput(val, allowNegative = false) {
-  if (val === null || val === undefined || val === '') return { valid: false, value: 0 };
-  const num = typeof val === 'number' ? val : parseFloat(String(val).replace(/,/g, '').trim());
-  if (isNaN(num) || !isFinite(num)) return { valid: false, value: 0 };
-  if (!allowNegative && num < 0) return { valid: false, value: 0 };
-  if (num > 1000000000) return { valid: false, value: 0 }; // 1 billion limit
-  return { valid: true, value: fromCents(Math.round(num * 100)) };
-}
-
-function formatNumber(val, forceTwoDecimals = false) {
-  const cents = toCents(val);
-  const num = fromCents(cents);
-  const isNeg = num < 0;
-  const absNum = Math.abs(num);
-  const hasCents = (Math.abs(cents) % 100) !== 0;
-  const opts = (forceTwoDecimals || hasCents)
-    ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
-    : { minimumFractionDigits: 0, maximumFractionDigits: 2 };
-  const formatted = absNum.toLocaleString('en-US', opts);
-  return isNeg ? ('\u200E-' + formatted) : formatted;
-}
-
-function escapeHtml(str) {
-  if (str === null || str === undefined) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function normalizeArabic(str) {
-  if (!str) return '';
-  return String(str)
-    .trim()
-    .toLowerCase()
-    .replace(/[\u064B-\u065F\u0670]/g, '') // remove Arabic tashkeel
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ة/g, 'ه')
-    .replace(/ى/g, 'ي');
-}
-
-function matchArabicSearch(text, query) {
-  if (!query) return true;
-  const nText = normalizeArabic(text);
-  const nQuery = normalizeArabic(query);
-  return nText.includes(nQuery) || nText.replace(/\s+/g, '').includes(nQuery.replace(/\s+/g, ''));
-}
-
-function formatCsvCell(cell) {
-  if (cell === null || cell === undefined) return '""';
-  if (typeof cell === 'number') return String(cell);
-  let str = String(cell);
-  // CSV Formula Injection mitigation (CWE-1236): Prepend single quote if string starts with formula triggers (even after whitespace/newlines)
-  if (/^[\s\t\r\n]*[\=\+\-\@]|^[\t\r\n]/.test(str)) {
-    str = "'" + str;
-  }
-  return `"${str.replace(/"/g, '""')}"`;
-}
-
-function parseDateParts(dateStr) {
-  if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-    const d = new Date();
-    return { y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate() };
-  }
-  const [y, m, d] = dateStr.split('-').map(Number);
-  return { y, m, d };
-}
-
-function formatDateKey(y, m, d) {
-  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-}
-
-function getLocalTodayDateKey(now = new Date()) {
-  return formatDateKey(now.getFullYear(), now.getMonth() + 1, now.getDate());
-}
-
-function getDaysInMonth(year, month) {
-  return new Date(year, month, 0).getDate();
-}
-
-function getDayOfWeekIndex(year, month, day) {
-  return new Date(year, month - 1, day).getDay(); // 5 = Friday
-}
-
-function getArabicDayName(year, month, day) {
-  return ARABIC_DAYS[getDayOfWeekIndex(year, month, day)];
-}
-
-function isFridayDate(dateStr) {
-  const { y, m, d } = parseDateParts(dateStr);
-  return getDayOfWeekIndex(y, m, d) === 5;
-}
-
-function getPersonDisplayName(person) {
-  if (!person) return '';
-  return person.name && person.name.trim() ? person.name.trim() : `شخص رقم ${person.num}`;
-}
 
 let activeToastTimer = null;
 function showToast(msg) {
@@ -1516,6 +1393,34 @@ function updateFillRemainingChips() {
   });
 }
 
+function refreshAgingAlerts() {
+  if (typeof renderAgingAlertsUI !== 'function') return null;
+  return renderAgingAlertsUI({
+    data: state.data,
+    refDate: state.selectedDate || getLocalTodayDateKey(),
+    thresholdDays: state.agingThresholdDays || 7,
+    expanded: !!state.agingExpanded,
+    onChangeThreshold: (days) => {
+      state.agingThresholdDays = days;
+      renderDailyTable();
+      if (state.activeTab === 'custody') renderCustodyTab();
+    },
+    onToggleExpand: () => {
+      state.agingExpanded = !state.agingExpanded;
+      refreshAgingAlerts();
+    },
+    onOpenPerson: (pid) => openPersonLedgerPage(pid),
+    onShareWhatsApp: (item) => {
+      const msg = buildAgingWhatsAppReminder(item);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(msg).catch(() => {});
+      }
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+      showToast(`تم نسخ تذكير "${item.name}" وفتح واتساب 📲`);
+    }
+  });
+}
+
 function renderDailyTable() {
   const tbody = document.getElementById('dailyDistributionBody');
   tbody.innerHTML = '';
@@ -1581,6 +1486,10 @@ function renderDailyTable() {
 
   const q = state.dailySearch.trim().toLowerCase();
 
+  // Compute & render Smart Overdue Custody Aging Alerts
+  const agingResult = refreshAgingAlerts();
+  const overdueIdSet = new Set((agingResult && agingResult.items ? agingResult.items : []).map(x => x.personId));
+
   const filtered = state.data.people.filter(person => {
     // Archived people are hidden from new daily registrations unless they have an existing record on this day
     if (person.archived) {
@@ -1598,6 +1507,9 @@ function renderDailyTable() {
     if (state.dailyCategoryFilter === 'unsettled_month') {
       const mt = getPersonMonthTotals(person.id, state.year, state.month);
       if (mt.diff <= 0.001) return false;
+    }
+    if (state.dailyCategoryFilter === 'overdue_aging') {
+      if (!overdueIdSet.has(person.id)) return false;
     }
     if (q) {
       const dispName = getPersonDisplayName(person);
@@ -2177,7 +2089,7 @@ function renderMonthlyMatrixTab() {
   });
 
   tbody.querySelectorAll('[data-edit-cell]').forEach(cell => {
-    cell.addEventListener('click', () => {
+    cell.addEventListener('click', async () => {
       const dateStr = cell.getAttribute('data-date');
       const pid = cell.getAttribute('data-pid');
       const person = state.data.people.find(p => p.id === pid);
@@ -2192,7 +2104,7 @@ function renderMonthlyMatrixTab() {
         : `أدخل المبلغ المستلم لـ "${dispName}" يوم ${d} ${ARABIC_MONTHS[m]}:`;
 
       const defaultVal = isInvMode ? (current.invoice || '') : (current.cash || '');
-      const input = prompt(label, defaultVal);
+      const input = await erpPrompt(label, defaultVal, { title: isInvMode ? 'تعديل قيمة الفواتير' : 'تعديل المبلغ المستلم' });
       if (input === null) return;
 
       if (isInvMode) {
@@ -2585,9 +2497,9 @@ function renderPersonSheet() {
   });
 
   tbody.querySelectorAll('[data-del-pdate]').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const dateKey = btn.getAttribute('data-del-pdate');
-      if (confirm('هل تريد حذف هذا السطر من صفحة الشخص؟')) {
+      if (await erpConfirm('هل تريد حذف هذا السطر من صفحة الشخص؟')) {
         setPersonEntry(dateKey, person.id, { cash: 0, invoice: 0, returnedCash: 0, note: '' });
         renderPersonTab();
         showToast('تم حذف السطر بنجاح');
@@ -2740,7 +2652,7 @@ function renderVoucherModalContent() {
 function openVoucherModal(personId) {
   const person = state.data.people.find(p => p.id === (personId || state.selectedPersonId)) || state.data.people[0];
   if (!person) {
-    alert('يرجى اختيار شخص أولاً');
+    erpAlert('يرجى اختيار شخص أولاً');
     return;
   }
   state.voucherPersonId = person.id;
@@ -2751,7 +2663,7 @@ function openVoucherModal(personId) {
 function sharePersonStatementWhatsApp() {
   const person = state.data.people.find(p => p.id === state.selectedPersonId) || state.data.people[0];
   if (!person) {
-    alert('يرجى اختيار شخص أولاً');
+    erpAlert('يرجى اختيار شخص أولاً');
     return;
   }
   const dispName = getPersonDisplayName(person);
@@ -2994,6 +2906,11 @@ function renderAnnualTab() {
       openPersonLedgerPage(el.getAttribute('data-open-person'));
     });
   });
+
+  // Render Visual Analytics & Monthly Insights SVG Dashboard inside Tab 5
+  if (typeof renderAnnualChartsDashboard === 'function') {
+    renderAnnualChartsDashboard(state.data, state.year, !!state.annualChartsCollapsed);
+  }
 }
 
 // TAB 5: People Management (إدارة الأسماء)
@@ -3203,12 +3120,12 @@ function renderPeopleManagementTab() {
 
   // Archive Handler (Mandatory protection of historical data)
   tbody.querySelectorAll('[data-archive-person]').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const pid = btn.getAttribute('data-archive-person');
       const p = state.data.people.find(item => item.id === pid);
       if (!p) return;
 
-      if (confirm(`هل تريد أرشفة "${getPersonDisplayName(p)}"\n\nالأرشفة تخفيه من شاشات التسجيل اليومي الجديدة مع الاحتفاظ التام بكافة معاملاته وفواتيره في التقارير التاريخية.`)) {
+      if (await erpConfirm(`هل تريد أرشفة "${getPersonDisplayName(p)}"\n\nالأرشفة تخفيه من شاشات التسجيل اليومي الجديدة مع الاحتفاظ التام بكافة معاملاته وفواتيره في التقارير التاريخية.`, { danger: false, confirmText: 'تأكيد الأرشفة' })) {
         archivePerson(pid);
         showToast(`تمت أرشفة ${getPersonDisplayName(p)} بنجاح مع الاحتفاظ بكافة سجلاته المالية 📦`);
       }
@@ -3241,6 +3158,7 @@ function renderPeopleManagementTab() {
 // ============================================================================
 
 function renderCustodyTab() {
+  refreshAgingAlerts();
   const mRecList = getCustodyReceiptsForMonth(state.year, state.month);
   const yRecList = getCustodyReceiptsForYear(state.year);
   const monthReceived = mRecList.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
@@ -3350,7 +3268,7 @@ function renderCustodyTab() {
   const btnAutoFill = document.getElementById('btnAutoFillMonthInvoices');
   if (btnAutoFill && !btnAutoFill._bound) {
     btnAutoFill._bound = true;
-    btnAutoFill.addEventListener('click', () => {
+    btnAutoFill.addEventListener('click', async () => {
       const summary = getPeriodSettlementSummary(state.year, state.month, 'custody');
       const amtInput = document.getElementById('custodySettlementAmount');
       const perInput = document.getElementById('custodySettlementPeriod');
@@ -3359,7 +3277,7 @@ function renderCustodyTab() {
       if (summary.isFullySettled) {
         const prevDate = summary.settlements[0]?.date || 'سابقاً';
         const prevRef = summary.settlements[0]?.ref || '-';
-        alert(
+        erpAlert(
           `⚠️ تنبيه منع الازدواجية والتكرار:\n\n` +
           `فواتير شهر ${summary.periodName} تم تسليمها وتسويتها للشركة مسبقاً بمبلغ (${formatNumber(summary.totalSettled)} ر.ق) بتاريخ ${prevDate} (مرجع: ${prevRef}).\n` +
           `إجمالي فواتير الشهر الحالي: ${formatNumber(summary.currentDriverInvoices)} ر.ق.\n` +
@@ -3370,12 +3288,13 @@ function renderCustodyTab() {
       }
 
       if (summary.hasPartialSettlement) {
-        if (confirm(
+        if (await erpConfirm(
           `💡 تنبيه - فواتير جديدة بعد التسوية السابقة:\n\n` +
           `تم تسليم كشف للشركة سابقاً بمبلغ (${formatNumber(summary.totalSettled)} ر.ق) لهذا الشهر.\n` +
           `إجمالي الفواتير الآن (${formatNumber(summary.currentDriverInvoices)} ر.ق).\n` +
           `الفرق المتبقي غير المسوى: (${formatNumber(summary.unSettledDiff)} ر.ق).\n\n` +
-          `هل تريد تعبئة فارق الفواتير المتبقي (${formatNumber(summary.unSettledDiff)} ر.ق) ككشف تكميلي؟`
+          `هل تريد تعبئة فارق الفواتير المتبقي (${formatNumber(summary.unSettledDiff)} ر.ق) ككشف تكميلي؟`,
+          { danger: false, confirmText: 'تعبئة الفارق المتبقي' }
         )) {
           if (amtInput) amtInput.value = summary.unSettledDiff;
           if (perInput) perInput.value = `كشف تكميلي - فواتير شهر ${ARABIC_MONTHS[state.month]} ${state.year}`;
@@ -3453,9 +3372,9 @@ function renderCustodyTab() {
       });
 
       tbodyReceipts.querySelectorAll('[data-del-custody]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const cid = btn.getAttribute('data-del-custody');
-          if (confirm('هل أنت متأكد من حذف هذه الدفعة من سجل العهدة المستلمة؟')) {
+          if (await erpConfirm('هل أنت متأكد من حذف هذه الدفعة من سجل العهدة المستلمة؟')) {
             state.data.custodyReceipts = (state.data.custodyReceipts || []).filter(item => item.id !== cid);
             if (state.editingCustodyReceiptId === cid) {
               state.editingCustodyReceiptId = null;
@@ -3539,9 +3458,9 @@ function renderCustodyTab() {
       });
 
       tbodySettlements.querySelectorAll('[data-del-settlement]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const sid = btn.getAttribute('data-del-settlement');
-          if (confirm('هل أنت متأكد من حذف كشف التصفية هذا المسلم للشركة؟')) {
+          if (await erpConfirm('هل أنت متأكد من حذف كشف التصفية هذا المسلم للشركة؟')) {
             state.data.custodySettlements = (state.data.custodySettlements || []).filter(item => item.id !== sid);
             if (state.editingCustodySettlementId === sid) {
               state.editingCustodySettlementId = null;
@@ -4013,9 +3932,9 @@ function renderSafeTab() {
       });
 
       tbodyInvoices.querySelectorAll('[data-rev-safe-inv]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const id = btn.getAttribute('data-rev-safe-inv');
-          const reason = prompt('يرجى كتابة سبب عكس أو إلغاء هذه الفاتورة المسجلة للخزنة:', 'إلغاء فاتورة تسوية بطلب الإدارة');
+          const reason = await erpPrompt('يرجى كتابة سبب عكس أو إلغاء هذه الفاتورة المسجلة للخزنة:', 'إلغاء فاتورة تسوية بطلب الإدارة', { title: 'عكس فاتورة الخزنة' });
           if (reason !== null && reason.trim() !== '') {
             reverseSafeInvoice(id, reason.trim());
             showToast('تم عكس الفاتورة وحفظها في سجل التدقيق بنجاح ↩️');
@@ -4024,9 +3943,9 @@ function renderSafeTab() {
       });
 
       tbodyInvoices.querySelectorAll('[data-del-safe-inv]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const id = btn.getAttribute('data-del-safe-inv');
-          if (confirm('هل أنت متأكد من حذف هذه الفاتورة المسلّمة للخزنة؟')) {
+          if (await erpConfirm('هل أنت متأكد من حذف هذه الفاتورة المسلّمة للخزنة؟')) {
             deleteSafeInvoice(id);
             showToast('تم حذف الفاتورة بنجاح');
           }
@@ -4133,388 +4052,6 @@ function renderSafeTab() {
 }
 
 
-// ============================================================================
-// English Dates & Transliteration Dictionary
-// ============================================================================
-const ENGLISH_MONTHS = [
-  '',
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
-];
-const ENGLISH_DAYS = [
-  'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
-];
-
-function getEnglishDayName(y, m, d) {
-  const dt = new Date(y, m - 1, d);
-  return ENGLISH_DAYS[dt.getDay()];
-}
-
-function phoneticArabicToEnglish(arWord) {
-  if (!arWord) return '';
-  const charMap = {
-    'ا': 'a', 'أ': 'a', 'إ': 'e', 'آ': 'aa', 'ء': '', 'ئ': 'e', 'ؤ': 'o',
-    'ب': 'b', 'ت': 't', 'ث': 'th', 'ج': 'j', 'ح': 'h', 'خ': 'kh',
-    'د': 'd', 'ذ': 'dh', 'ر': 'r', 'ز': 'z', 'س': 's', 'ش': 'sh',
-    'ص': 's', 'ض': 'd', 'ط': 't', 'ظ': 'z', 'ع': 'a', 'غ': 'gh',
-    'ف': 'f', 'ق': 'q', 'ك': 'k', 'ل': 'l', 'م': 'm', 'ن': 'n',
-    'ه': 'h', 'و': 'w', 'ي': 'y', 'ى': 'a', 'ة': 'a'
-  };
-  let res = '';
-  for (let i = 0; i < arWord.length; i++) {
-    const ch = arWord[i];
-    res += charMap[ch] !== undefined ? charMap[ch] : ch;
-  }
-  if (!res) return arWord;
-  return res.charAt(0).toUpperCase() + res.slice(1);
-}
-
-function transliterateArabicNameToEnglish(arabicName) {
-  if (!arabicName || typeof arabicName !== 'string') return '';
-  let str = arabicName.trim();
-  if (!str) return '';
-
-  const compoundMap = {
-    'عبد الله': 'Abdullah', 'عبدالله': 'Abdullah',
-    'عبد الرحمن': 'Abdul Rahman', 'عبدالرحمن': 'Abdul Rahman',
-    'عبد الرحيم': 'Abdul Raheem', 'عبدالرحيم': 'Abdul Raheem',
-    'عبد العزيز': 'Abdul Aziz', 'عبدالعزيز': 'Abdul Aziz',
-    'عبد السلام': 'Abdulsalam', 'عبدالسلام': 'Abdulsalam',
-    'عبد الرشيد': 'Abdul Rashid', 'عبدالرشيد': 'Abdul Rashid',
-    'عبد الكريم': 'Abdul Karim', 'عبدالكريم': 'Abdul Karim',
-    'عبد المجيد': 'Abdul Majeed', 'عبدالمجيد': 'Abdul Majeed',
-    'عبد الحميد': 'Abdul Hameed', 'عبدالحميد': 'Abdul Hameed',
-    'عبد الغفور': 'Abdul Ghafoor', 'عبدالغفور': 'Abdul Ghafoor',
-    'عبد القادر': 'Abdul Qadir', 'عبدالقادر': 'Abdul Qadir',
-    'عبد الوهاب': 'Abdul Wahab', 'عبدالوهاب': 'Abdul Wahab',
-    'عبد الحكيم': 'Abdul Hakeem', 'عبدالحكيم': 'Abdul Hakeem',
-    'عبد الستار': 'Abdul Sattar', 'عبدالستار': 'Abdul Sattar',
-    'عبد الجبار': 'Abdul Jabbar', 'عبدالجبار': 'Abdul Jabbar',
-    'عبد الغفار': 'Abdul Ghaffar', 'عبدالغفار': 'Abdul Ghaffar',
-    'عبد اللطيف': 'Abdul Latif', 'عبداللطيف': 'Abdul Latif',
-    'عبد الفتاح': 'Abdul Fattah', 'عبدالفتاح': 'Abdul Fattah',
-    'عبد الباسط': 'Abdul Basit', 'عبدالباسط': 'Abdul Basit',
-    'عبد الرؤوف': 'Abdul Raouf', 'عبدالرؤوف': 'Abdul Raouf',
-    'عبد المحسن': 'Abdul Mohsen', 'عبدالمحسن': 'Abdul Mohsen',
-    'عبد العظيم': 'Abdul Azeem', 'عبدالعظيم': 'Abdul Azeem',
-    'عبد الرازق': 'Abdul Razzaq', 'عبدالرازق': 'Abdul Razzaq',
-    'عبد الرزاق': 'Abdul Razzaq', 'عبدالرزاق': 'Abdul Razzaq',
-    'سيف الدين': 'Saifuddin', 'نور الدين': 'Nouruddin',
-    'صلاح الدين': 'Salahuddin', 'علاء الدين': 'Alauddin',
-    'جمال الدين': 'Jamaluddin', 'حسام الدين': 'Hossamuddin',
-    'عماد الدين': 'Emaduddin', 'ضياء الدين': 'Diaauddin',
-    'كمال الدين': 'Kamaluddin', 'بهاء الدين': 'Bahaauddin',
-    'شمس الدين': 'Shamsuddin',
-    'عبد المنعم': 'Abdul Moneim', 'عبدالمنعم': 'Abdul Moneim',
-    'أبو بكر': 'Abu Bakr', 'ابو بكر': 'Abu Bakr',
-    'ملاحظات يومية': 'Daily Notes', 'يوسوف ديزل': 'Youssef Diesel',
-    'يوسف ديزل': 'Youssef Diesel', 'جلف انيرجى تريدنغ': 'Gulf Energy Trading',
-    'جلف انيرجي تريدنج': 'Gulf Energy Trading'
-  };
-
-  for (const [arComp, enComp] of Object.entries(compoundMap)) {
-    const reg = new RegExp(`(^|\\s)${arComp}(\\s|$)`, 'g');
-    str = str.replace(reg, `$1${enComp}$2`);
-  }
-
-  const nameDict = {
-    'محمد': 'Mohamed', 'أحمد': 'Ahmed', 'احمد': 'Ahmed', 'محمود': 'Mahmoud', 'مصطفى': 'Mustafa',
-    'علي': 'Ali', 'حسين': 'Hussein', 'حسن': 'Hassan', 'إبراهيم': 'Ibrahim', 'ابراهيم': 'Ibrahim',
-    'يوسف': 'Youssef', 'عمر': 'Omar', 'عثمان': 'Osman', 'طارق': 'Tariq', 'بلال': 'Bilal',
-    'خالد': 'Khaled', 'سليم': 'Salim', 'سالم': 'Salem', 'فاروق': 'Farooq', 'رشيد': 'Rashid',
-    'سعيد': 'Saeed', 'كريم': 'Karim', 'جمال': 'Jamal', 'كمال': 'Kamal', 'حمزة': 'Hamza',
-    'ياسين': 'Yassin', 'أنور': 'Anwar', 'أمجد': 'Amjad', 'أشرف': 'Ashraf', 'ناصر': 'Nasser',
-    'منصور': 'Mansoor', 'صالح': 'Saleh', 'فيصل': 'Faisal', 'سلطان': 'Sultan', 'عادل': 'Adel',
-    'وليد': 'Waleed', 'سامي': 'Sami', 'زياد': 'Ziad', 'ماجد': 'Majed', 'شريف': 'Sherif',
-    'حسام': 'Hossam', 'عصام': 'Essam', 'عماد': 'Emad', 'موسى': 'Musa', 'عيسى': 'Isa',
-    'رضا': 'Reda', 'رمضان': 'Ramadan', 'شعبان': 'Shaaban', 'رجب': 'Rajab', 'بدر': 'Badr',
-    'نور': 'Nour', 'ضياء': 'Diaa', 'بشير': 'Basheer', 'نذير': 'Natheer', 'منير': 'Muneer',
-    'سمير': 'Sameer', 'أمير': 'Ameer', 'رفيق': 'Rafeeq', 'شفيق': 'Shafeeq', 'وفيق': 'Wafeeq',
-    'توفيق': 'Tawfeeq', 'جابر': 'Jaber', 'صابر': 'Saber', 'شاكر': 'Shaker', 'ماهر': 'Maher',
-    'باسم': 'Bassem', 'حاتم': 'Hatem', 'قاسم': 'Qasim', 'هاشم': 'Hashem', 'فارس': 'Fares',
-    'سيف': 'Saif', 'جهاد': 'Jihad', 'معاذ': 'Moaz', 'حميد': 'Hameed', 'مجيد': 'Majeed',
-    'وحيد': 'Waheed', 'فريد': 'Fareed', 'وجدي': 'Wajdi', 'شادي': 'Shadi', 'هادي': 'Hadi',
-    'فادي': 'Fadi', 'نادي': 'Nadi', 'رامي': 'Rami', 'سامر': 'Samer', 'تامر': 'Tamer',
-    'ياسر': 'Yasser', 'جاسر': 'Jasser', 'آسر': 'Asser', 'صلاح': 'Salah', 'فلاح': 'Falah',
-    'نجاح': 'Najah', 'صباح': 'Sabah', 'مراد': 'Murad', 'فؤاد': 'Fouad', 'زيان': 'Zayan',
-    'ريان': 'Rayan', 'إحسان': 'Ihsan', 'احسان': 'Ihsan', 'غسان': 'Ghassan', 'عفان': 'Affan',
-    'نعمان': 'Noman', 'سليمان': 'Sulaiman', 'لقمان': 'Luqman', 'سلمان': 'Salman',
-    'حمد': 'Hamad', 'حمدان': 'Hamdan', 'مبارك': 'Mubarak', 'مبروك': 'Mabrouk', 'مسعود': 'Masoud',
-    'سعود': 'Saud', 'محبوب': 'Mahboub', 'مأمون': 'Mamoun', 'هارون': 'Haroun', 'داود': 'Dawood',
-    'داوود': 'Dawood', 'إدريس': 'Idris', 'ادريس': 'Idris', 'إلياس': 'Elias', 'الياس': 'Elias',
-    'يونس': 'Younis', 'أيوب': 'Ayoub', 'ايوب': 'Ayoub', 'يعقوب': 'Yaqoub', 'إسحاق': 'Ishaq',
-    'اسحاق': 'Ishaq', 'إسماعيل': 'Ismail', 'اسماعيل': 'Ismail', 'زكريا': 'Zakaria',
-    'يحيى': 'Yahya', 'مختار': 'Mukhtar', 'أكرم': 'Akram', 'اكرم': 'Akram', 'أيمن': 'Ayman',
-    'ايمن': 'Ayman', 'أمين': 'Ameen', 'امين': 'Ameen', 'إسلام': 'Islam', 'اسلام': 'Islam',
-    'همام': 'Hammam', 'عزام': 'Azzam', 'بسام': 'Bassam', 'وسام': 'Wessam', 'هشام': 'Hisham',
-    'عاصم': 'Assem', 'حازم': 'Hazem', 'ناظم': 'Nazem', 'كاظم': 'Kazem', 'عازم': 'Azem',
-    'غانم': 'Ghanem', 'عالم': 'Alem', 'عارف': 'Aref', 'واصف': 'Wasef', 'عاطف': 'Atef',
-    'رؤوف': 'Raouf', 'لطفي': 'Lotfi', 'فتحي': 'Fathi', 'صبحي': 'Sobhi', 'شوقي': 'Shawqi',
-    'فوزي': 'Fawzi', 'رمزي': 'Ramzi', 'مجدي': 'Magdi', 'رشدي': 'Roshdi', 'مهدي': 'Mehdi',
-    'هاني': 'Hani', 'راضي': 'Radi', 'ماضي': 'Madi', 'قاضي': 'Qadi', 'راجي': 'Raji',
-    'ناجي': 'Naji', 'باهي': 'Bahi', 'زاهي': 'Zahi', 'صافي': 'Safi', 'وافي': 'Wafi',
-    'غالي': 'Ghali', 'والي': 'Wali', 'خان': 'Khan', 'ميان': 'Mian', 'شاه': 'Shah',
-    'سينغ': 'Singh', 'كومار': 'Kumar', 'باتيل': 'Patel', 'شارما': 'Sharma',
-    'يوسوف': 'Youssef', 'ديزل': 'Diesel', 'سولار': 'Diesel', 'ملاحظات': 'Notes', 'يومية': 'Daily',
-    'جعفر': 'Jaafar', 'فهمي': 'Fahmy', 'فهمى': 'Fahmy', 'علاء': 'Alaa', 'هابيل': 'Habil',
-    'انام': 'Enam', 'أنام': 'Enam', 'خليل': 'Khalil', 'لطيف': 'Latif', 'سيد': 'Sayed',
-    'السيد': 'Al-Sayed', 'حجاج': 'Haggag', 'شحاتة': 'Shehata', 'شحاته': 'Shehata',
-    'غريب': 'Ghareeb', 'عزت': 'Ezzat', 'رفعت': 'Refaat', 'طلعت': 'Talaat', 'ثروت': 'Tharwat',
-    'نشأت': 'Nashaat', 'مدحت': 'Medhat', 'بهجت': 'Bahgat', 'رأفت': 'Raafat', 'صفوت': 'Safwat',
-    'مرسي': 'Morsi', 'مرسى': 'Morsi', 'حنفي': 'Hanafy', 'حنفى': 'Hanafy', 'بدوي': 'Badawy',
-    'بدوى': 'Badawy', 'سعد': 'Saad', 'مسعد': 'Mosaad', 'أسعد': 'Asaad', 'اسعد': 'Asaad',
-    'زكي': 'Zaki', 'زكى': 'Zaki', 'شوقى': 'Shawqi', 'فوزى': 'Fawzi', 'مجدى': 'Magdi',
-    'حمدي': 'Hamdi', 'حمدى': 'Hamdi', 'فتحى': 'Fathi', 'صبري': 'Sabri', 'صبرى': 'Sabri',
-    'شكري': 'Shukri', 'شكرى': 'Shukri', 'بكري': 'Bakri', 'بكرى': 'Bakri', 'قدري': 'Qadri',
-    'قدرى': 'Qadri', 'يسري': 'Yousri', 'يسرى': 'Yousri', 'حلمي': 'Helmy', 'حلمى': 'Helmy',
-    'نظير': 'Nazeer', 'نبيل': 'Nabil', 'سهيل': 'Suhail', 'عقيل': 'Aqeel', 'جميل': 'Jameel',
-    'جليل': 'Jaleel', 'عوض': 'Awad', 'رزق': 'Rizq', 'عطية': 'Attia', 'عطيه': 'Attia',
-    'جمعة': 'Gomaa', 'جمعه': 'Gomaa', 'سلامة': 'Salama', 'سلامه': 'Salama', 'أسامة': 'Osama',
-    'اسامة': 'Osama', 'اسامه': 'Osama', 'حمادة': 'Hamada', 'حماده': 'Hamada', 'عبده': 'Abdou',
-    'عبدة': 'Abdou', 'طه': 'Taha', 'يس': 'Yassin', 'محسن': 'Mohsen', 'ممدوح': 'Mamdouh',
-    'محروس': 'Mahrous', 'مفتاح': 'Meftah', 'منعم': 'Moneim', 'أبو': 'Abu', 'ابو': 'Abu',
-    'بكر': 'Bakr', 'حيدر': 'Haider', 'عباس': 'Abbas', 'أرشد': 'Arshad', 'ارشد': 'Arshad',
-    'إرشاد': 'Irshad', 'ارشاد': 'Irshad', 'شهزاد': 'Shahzad', 'نواز': 'Nawaz', 'فياض': 'Fayyaz',
-    'وقاص': 'Waqas', 'إقبال': 'Iqbal', 'اقبال': 'Iqbal', 'نديم': 'Nadeem', 'وسيم': 'Waseem',
-    'نعيم': 'Naeem', 'تنوير': 'Tanveer', 'شبير': 'Shabbir', 'ظهير': 'Zaheer', 'زبير': 'Zubair',
-    'شاهد': 'Shahid', 'زاهد': 'Zahid', 'عابد': 'Abid', 'ساجد': 'Sajid', 'راشد': 'Rashid',
-    'جاويد': 'Javed', 'نويد': 'Naveed', 'برويز': 'Parvez', 'فيروز': 'Feroz'
-  };
-
-  const parts = str.split(/\s+/).filter(Boolean);
-  const translated = parts.map(part => {
-    if (/^[A-Za-z\-']+$/.test(part)) return part;
-    if (nameDict[part]) return nameDict[part];
-    if (part.startsWith('ال') && part.length > 3) {
-      const sub = part.slice(2);
-      if (nameDict[sub]) return 'Al-' + nameDict[sub];
-    }
-    return phoneticArabicToEnglish(part);
-  });
-
-  return translated.join(' ');
-}
-
-function getPersonEnglishName(person) {
-  if (!person) return '';
-  if (person.nameEn && person.nameEn.trim()) {
-    return person.nameEn.trim();
-  }
-  if (!person.name || !person.name.trim()) {
-    return `Person #${person.num}`;
-  }
-  return transliterateArabicNameToEnglish(person.name) || person.name || `Person #${person.num}`;
-}
-
-function getPersonPrintDisplayName(person, isEn = false) {
-  if (!person) return isEn ? 'Person' : 'شخص';
-  if (!isEn) return getPersonDisplayName(person);
-  if (person.nameEn && person.nameEn.trim()) return person.nameEn.trim();
-  if (!person.name || !person.name.trim()) return `Slot #${person.num}`;
-  return transliterateArabicNameToEnglish(person.name) || `Slot #${person.num}`;
-}
-
-function translateFinancialTextToEnglish(rawText) {
-  if (rawText === null || rawText === undefined) return '-';
-  let t = String(rawText).trim();
-  if (!t || t === '-') return '-';
-
-  // Normalize Eastern Arabic numerals
-  t = t.replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 1632)).replace(/٫/g, '.');
-
-  // Direct phrase & corporate accounting dictionary (ordered longest-first)
-  const dict = [
-    ['شركة وقود (WOQOD)', 'WOQOD'],
-    ['شركة وقود', 'WOQOD'],
-    ['جلف انيرجى تريدنغ', 'Gulf Energy Trading'],
-    ['جلف انيرجي تريدنج', 'Gulf Energy Trading'],
-    ['جلف انيرجى', 'Gulf Energy'],
-    ['جلف انيرجي', 'Gulf Energy'],
-    ['تريدنغ', 'Trading'],
-    ['تريدنج', 'Trading'],
-    ['⛽ بترول/وقود', 'Fuel'],
-    ['⛽ بترول / وقود', 'Fuel & Petroleum'],
-    ['🔧 صيانة وإصلاحات', 'Maintenance & Repairs'],
-    ['🔧 صيانة', 'Maintenance'],
-    ['📦 مشتريات ومواد', 'Purchases & Materials'],
-    ['📦 مشتريات', 'Purchases'],
-    ['☕ نثريات وضيافة', 'Hospitality & Sundries'],
-    ['☕ نثريات', 'Petty Expenses'],
-    ['📋 مصروفات أخرى', 'Other General Expenses'],
-    ['تم تسديد الفواتير بشيك من الشركة', 'Invoices Settled via Company Cheque'],
-    ['إلغاء فاتورة تسوية بطلب الإدارة', 'Settlement Invoice Reversed per Management'],
-    ['دفعة عهدة الشركة الكبيرة', 'Main Company Custody Fund Advance'],
-    ['تسوية فواتير سيارات وسائقين', 'Vehicles & Drivers Invoices Settlement'],
-    ['تسوية فواتير سيارات وسائقي', 'Vehicles & Drivers Invoices Settlement'],
-    ['تسوية تكميلية لفارق فواتير', 'Supplemental Variance Settlement for Invoices'],
-    ['متبقي من أصل', 'Remaining out of'],
-    ['كشف تكميلي', 'Supplemental Statement'],
-    ['تسوية تكميلية', 'Supplemental Settlement'],
-    ['اذن خالص وليس له شيئ', 'Settled in Full (Zero Balance)'],
-    ['اذن خالص وليس له شيء', 'Settled in Full (Zero Balance)'],
-    ['اذن ليس له شي', 'Settled in Full (Zero Balance)'],
-    ['خالص وليس له شيئ', 'Settled in Full'],
-    ['خالص وليس له شيء', 'Settled in Full'],
-    ['باقى حساب الفواتير', 'Remaining Invoices Balance'],
-    ['باقي حساب الفواتير', 'Remaining Invoices Balance'],
-    ['فواتير سابقة فقط', 'Prior Invoices Only'],
-    ['تم اخذ خمسة الاف', 'Received 5,000'],
-    ['تم أخذ خمسة آلاف', 'Received 5,000'],
-    ['خمسة الاف', '5,000'],
-    ['خمسة آلاف', '5,000'],
-    ['سوف يتم اذضافتها عليا', 'to be added to account'],
-    ['سوف يتم اضافتها عليا', 'to be added to account'],
-    ['سوف يتم إضافتها علي', 'to be added to account'],
-    ['لتكملة الديزل', 'to cover Diesel'],
-    ['لتكملة السولار', 'to cover Diesel'],
-    ['بشيك من الشركة', 'via Company Cheque'],
-    ['عليه سابقا', 'Prior Debit:'],
-    ['عليه سابقاً', 'Prior Debit:'],
-    ['له سابقا', 'Prior Credit:'],
-    ['له سابقاً', 'Prior Credit:'],
-    ['اذن له', '- Net Credit Due:'],
-    ['إذن له', '- Net Credit Due:'],
-    ['اذن عليه', '- Net Balance Owed:'],
-    ['إذن عليه', '- Net Balance Owed:'],
-    ['تم اخذ', 'Received'],
-    ['تم أخذ', 'Received'],
-    ['غير محدد', 'Not Specified'],
-    ['بدون نص', 'No Description'],
-    ['فواتير شهر', 'Invoices -'],
-    ['حركة شهر', 'Movement -'],
-    ['شهر يناير', 'January'], ['شهر فبراير', 'February'], ['شهر مارس', 'March'],
-    ['شهر إبريل', 'April'], ['شهر أبريل', 'April'], ['شهر ابريل', 'April'],
-    ['شهر مايو', 'May'], ['شهر يونيو', 'June'], ['شهر يوليو', 'July'],
-    ['شهر أغسطس', 'August'], ['شهر اغسطس', 'August'], ['شهر سبتمبر', 'September'],
-    ['شهر أكتوبر', 'October'], ['شهر اكتوبر', 'October'], ['شهر نوفمبر', 'November'],
-    ['شهر ديسمبر', 'December'],
-    ['يناير', 'January'], ['فبراير', 'February'], ['مارس', 'March'],
-    ['إبريل', 'April'], ['أبريل', 'April'], ['ابريل', 'April'],
-    ['مايو', 'May'], ['يونيو', 'June'], ['يوليو', 'July'],
-    ['أغسطس', 'August'], ['اغسطس', 'August'], ['سبتمبر', 'September'],
-    ['أكتوبر', 'October'], ['اكتوبر', 'October'], ['نوفمبر', 'November'], ['ديسمبر', 'December'],
-    ['الأحد', 'Sunday'], ['الاثنين', 'Monday'], ['الإثنين', 'Monday'],
-    ['الثلاثاء', 'Tuesday'], ['الأربعاء', 'Wednesday'], ['الاربعاء', 'Wednesday'],
-    ['الخميس', 'Thursday'], ['الجمعة', 'Friday'], ['السبت', 'Saturday'],
-    ['دفعة عهدة', 'Custody Advance'],
-    ['عهدة نقدية', 'Cash Custody'],
-    ['عهدة', 'Custody'],
-    ['تسوية', 'Settlement'],
-    ['تصفية', 'Clearance'],
-    ['فواتير', 'Invoices'],
-    ['فاتورة', 'Invoice'],
-    ['شيك رقم', 'Cheque No.'],
-    ['شيك', 'Cheque'],
-    ['تحويل بنكي', 'Bank Transfer'],
-    ['تحويل', 'Transfer'],
-    ['ديزل', 'Diesel'],
-    ['سولار', 'Diesel'],
-    ['بنزين', 'Petrol'],
-    ['أسبوع', 'Week'],
-    ['اسبوع', 'Week'],
-    ['يوم', 'Day'],
-    ['سنة', 'Year'],
-    ['من أ ', 'from Mr. '],
-    ['من أ.', 'from Mr. '],
-    ['م عادل', 'Eng. Adel'],
-    ['م. عادل', 'Eng. Adel'],
-    ['أ فهمى', 'Mr. Fahmy'],
-    ['أ فهمي', 'Mr. Fahmy'],
-    ['أ. فهمي', 'Mr. Fahmy']
-  ];
-
-  // Handle "عدد N فاتورة / فواتير" -> "N Invoices:"
-  t = t.replace(/عدد\s*(\d+)\s*(?:فاتورة|فواتير)/g, '$1 Invoices:');
-
-  for (const [ar, en] of dict) {
-    if (t.includes(ar)) {
-      t = t.split(ar).join(en);
-    }
-  }
-
-  // Apply existing note and vehicle/department translators
-  t = translateDispatchMetaToEnglish(t);
-  t = translateDispatchNoteToEnglish(t);
-
-  // Transliterate any remaining Arabic words (e.g., proper names embedded in notes)
-  t = t.replace(/[\u0600-\u06FF]+(?:\s+[\u0600-\u06FF]+)*/g, (match) => {
-    const cleaned = match.trim();
-    if (!cleaned) return match;
-    if (cleaned === 'من') return 'from';
-    if (cleaned === 'إلى' || cleaned === 'الى') return 'to';
-    if (cleaned === 'في' || cleaned === 'فى') return 'in';
-    if (cleaned === 'على') return 'on';
-    if (cleaned === 'عن') return 'for';
-    if (cleaned === 'مع') return 'with';
-    if (cleaned === 'أ' || cleaned === 'ا') return 'Mr.';
-    if (cleaned === 'م') return 'Eng.';
-    return transliterateArabicNameToEnglish(cleaned);
-  });
-
-  return t.replace(/\s{2,}/g, ' ').trim() || '-';
-}
-
-function translateDispatchNoteToEnglish(note) {
-  if (!note || typeof note !== 'string') return '-';
-  let t = note.trim();
-  if (!t) return '-';
-
-  const phrases = [
-    { ar: 'وقود وصيانة', en: 'Fuel & Maintenance' },
-    { ar: 'وقود وبترول', en: 'Fuel' },
-    { ar: 'صيانة وتصليح', en: 'Maintenance & Repair' },
-    { ar: 'صيانة كبرى', en: 'Major Maintenance' },
-    { ar: 'قطع غيار', en: 'Spare Parts' },
-    { ar: 'تغيير زيت', en: 'Oil Change' },
-    { ar: 'تبديل عجلات', en: 'Tire Replacement' },
-    { ar: 'عجلات وإطارات', en: 'Tires' },
-    { ar: 'غسيل سيارة', en: 'Car Wash' },
-    { ar: 'سلفة رحلة', en: 'Trip Advance' },
-    { ar: 'سلفة نقدية', en: 'Cash Advance' },
-    { ar: 'سلفة طارئة', en: 'Emergency Advance' },
-    { ar: 'مشتريات وقرطاسية', en: 'Stationery & Purchases' },
-    { ar: 'أدوات مكتبية', en: 'Office Supplies' },
-    { ar: 'مستلزمات مكتب', en: 'Office Materials' },
-    { ar: 'نثريات ومشتريات', en: 'Petty Purchases' },
-    { ar: 'رسوم فحص', en: 'Inspection Fees' },
-    { ar: 'تجديد ترخيص', en: 'License Renewal' },
-    { ar: 'بترول', en: 'Fuel' },
-    { ar: 'وقود', en: 'Fuel' },
-    { ar: 'صيانة', en: 'Maintenance' },
-    { ar: 'تصليح', en: 'Repair' },
-    { ar: 'سلفة', en: 'Advance' },
-    { ar: 'سلفه', en: 'Advance' },
-    { ar: 'مشتريات', en: 'Purchases' },
-    { ar: 'نثريات', en: 'Petty Expenses' },
-    { ar: 'غسيل', en: 'Car Wash' },
-    { ar: 'إطارات', en: 'Tires' },
-    { ar: 'عجلات', en: 'Tires' },
-    { ar: 'زيت', en: 'Oil' },
-    { ar: 'رسوم', en: 'Fees' }
-  ];
-
-  for (const p of phrases) {
-    t = t.replace(new RegExp(p.ar, 'gi'), p.en);
-  }
-  return t;
-}
-
-function translateDispatchMetaToEnglish(meta) {
-  if (!meta || typeof meta !== 'string') return '-';
-  let t = meta.trim();
-  if (!t) return '-';
-  t = t.replace(/(سيارة|سياره)\s*(\d+)/gi, 'Vehicle $2');
-  t = t.replace(/سيارة|سياره/gi, 'Vehicle');
-  t = t.replace(/باص/gi, 'Bus');
-  t = t.replace(/شاحنة|شاحنه/gi, 'Truck');
-  t = t.replace(/المكتب/gi, 'Office');
-  t = t.replace(/المشتريات/gi, 'Purchases');
-  t = t.replace(/الصيانة|الصيانه/gi, 'Maintenance');
-  t = t.replace(/المستودع/gi, 'Warehouse');
-  t = t.replace(/الورشة|الورشه/gi, 'Workshop');
-  t = t.replace(/الإدارة|الادارة|الاداره/gi, 'Management');
-  return t;
-}
 
 // ============================================================================
 // Tab 3: Daily Cash Distribution Sheet Business Logic
@@ -4582,127 +4119,6 @@ function getDailyDispatchKpis(dateStr, roleFilter = 'all') {
   };
 }
 
-// ============================================================================
-// Corporate Tafqeet & Currency In Words Engine (Qatari Riyals - QAR)
-// ============================================================================
-
-function moneyToArabicWords(amount) {
-  const cents = Math.round(Math.abs(amount) * 100);
-  const riyals = Math.floor(cents / 100);
-  const dirhams = cents % 100;
-
-  if (riyals === 0 && dirhams === 0) return 'فقط صفر ريال قطري لا غير';
-
-  const ones = ['', 'واحد', 'اثنان', 'ثلاثة', 'أربعة', 'خمسة', 'ستة', 'سبعة', 'ثمانية', 'تسعة', 'عشرة',
-    'أحد عشر', 'اثنا عشر', 'ثلاثة عشر', 'أربعة عشر', 'خمسة عشر', 'ستة عشر', 'سبعة عشر', 'ثمانية عشر', 'تسعة عشر'];
-  const tens = ['', '', 'عشرون', 'ثلاثون', 'أربعون', 'خمسون', 'ستون', 'سبعون', 'ثمانون', 'تسعون'];
-  const hundreds = ['', 'مائة', 'مائتان', 'ثلاثمائة', 'أربعمائة', 'خمسمائة', 'ستمائة', 'سبعمائة', 'ثمانمائة', 'تسعمائة'];
-
-  function convertGroup(n) {
-    if (n === 0) return '';
-    let res = '';
-    const h = Math.floor(n / 100);
-    const rem = n % 100;
-    if (h > 0) res += hundreds[h];
-    if (rem > 0) {
-      if (res) res += ' و';
-      if (rem < 20) {
-        res += ones[rem];
-      } else {
-        const u = rem % 10;
-        const t = Math.floor(rem / 10);
-        if (u > 0) res += ones[u] + ' و';
-        res += tens[t];
-      }
-    }
-    return res;
-  }
-
-  let parts = [];
-  const millions = Math.floor(riyals / 1000000);
-  const thousands = Math.floor((riyals % 1000000) / 1000);
-  const remainingRiyals = riyals % 1000;
-
-  if (millions > 0) {
-    if (millions === 1) parts.push('مليون');
-    else if (millions === 2) parts.push('مليونان');
-    else if (millions >= 3 && millions <= 10) parts.push(convertGroup(millions) + ' ملايين');
-    else parts.push(convertGroup(millions) + ' مليون');
-  }
-
-  if (thousands > 0) {
-    if (thousands === 1) parts.push('ألف');
-    else if (thousands === 2) parts.push('ألفان');
-    else if (thousands >= 3 && thousands <= 10) parts.push(convertGroup(thousands) + ' آلاف');
-    else parts.push(convertGroup(thousands) + ' ألف');
-  }
-
-  if (remainingRiyals > 0) {
-    parts.push(convertGroup(remainingRiyals));
-  }
-
-  let text = parts.join(' و');
-  let result = 'فقط ' + (text ? text + ' ريالاً قطرياً' : '');
-
-  if (dirhams > 0) {
-    const dirhamText = convertGroup(dirhams);
-    result += (text ? ' و' : 'فقط ') + dirhamText + ' درهماً';
-  }
-
-  return result + ' لا غير';
-}
-
-function moneyToEnglishWords(amount) {
-  const cents = Math.round(Math.abs(amount) * 100);
-  const riyals = Math.floor(cents / 100);
-  const dirhams = cents % 100;
-
-  if (riyals === 0 && dirhams === 0) return 'Only Zero Qatari Riyals Only';
-
-  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten',
-    'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
-  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
-
-  function convertGroup(n) {
-    if (n === 0) return '';
-    let res = '';
-    const h = Math.floor(n / 100);
-    const rem = n % 100;
-    if (h > 0) {
-      res += ones[h] + ' Hundred';
-      if (rem > 0) res += ' and ';
-    }
-    if (rem > 0) {
-      if (rem < 20) {
-        res += ones[rem];
-      } else {
-        const u = rem % 10;
-        const t = Math.floor(rem / 10);
-        res += tens[t];
-        if (u > 0) res += '-' + ones[u];
-      }
-    }
-    return res;
-  }
-
-  let parts = [];
-  const millions = Math.floor(riyals / 1000000);
-  const thousands = Math.floor((riyals % 1000000) / 1000);
-  const remaining = riyals % 1000;
-
-  if (millions > 0) parts.push(convertGroup(millions) + ' Million');
-  if (thousands > 0) parts.push(convertGroup(thousands) + ' Thousand');
-  if (remaining > 0) parts.push(convertGroup(remaining));
-
-  let text = parts.join(', ');
-  let result = 'Only ' + (text ? text + ' Qatari Riyals' : '');
-
-  if (dirhams > 0) {
-    result += (text ? ' and ' : 'Only ') + convertGroup(dirhams) + ' Dirhams';
-  }
-
-  return result + ' Only';
-}
 
 function renderDispatchTab() {
   if (typeof document === 'undefined') return;
@@ -4878,12 +4294,12 @@ function renderDispatchTable(list, isEn) {
     });
 
     tbody.querySelectorAll('[data-edit-eng-name]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const pid = btn.getAttribute('data-edit-eng-name');
         const p = state.data.people.find(item => item.id === pid);
         if (!p) return;
         const currentEn = getPersonEnglishName(p);
-        const newEn = prompt(`Edit English Name for "${p.name}" (#${p.num}):`, currentEn);
+        const newEn = await erpPrompt(`Edit English Name for "${p.name}" (#${p.num}):`, currentEn, { title: 'تعديل الاسم بالإنجليزية' });
         if (newEn !== null) {
           p.nameEn = newEn.trim();
           saveState();
@@ -5346,14 +4762,14 @@ function openMoveDistModal() {
   document.getElementById('moveDistModal').classList.remove('hidden');
 }
 
-function confirmMoveOrCopyDistribution() {
+async function confirmMoveOrCopyDistribution() {
   const targetDate = document.getElementById('moveDistTargetDateInput').value;
   if (!targetDate) {
-    alert('يرجى اختيار التاريخ المستهدف لنقل أو نسخ التوزيعة إليه');
+    erpAlert('يرجى اختيار التاريخ المستهدف لنقل أو نسخ التوزيعة إليه');
     return;
   }
   if (targetDate === state.selectedDate) {
-    alert('التاريخ المستهدف هو نفسه التاريخ الحالي!');
+    erpAlert('التاريخ المستهدف هو نفسه التاريخ الحالي!');
     return;
   }
 
@@ -5365,7 +4781,7 @@ function confirmMoveOrCopyDistribution() {
 
   const hasData = (sourceEntries && Object.keys(sourceEntries).length > 0) || sourceReceipt || sourceExtra;
   if (!hasData) {
-    alert('اليوم الحالي لا يحتوي على أي مبالغ أو توزيعات لنقلها!');
+    erpAlert('اليوم الحالي لا يحتوي على أي مبالغ أو توزيعات لنقلها!');
     return;
   }
 
@@ -5374,7 +4790,7 @@ function confirmMoveOrCopyDistribution() {
                         state.data.dailyExtras[targetDate];
 
   if (targetHasData) {
-    if (!confirm(`اليوم المستهدف (${targetDate}) يحتوي بالفعل على بيانات وتوزيعات سابقة. هل تريد استبدالها/دمجها مع بيانات اليوم المنقول؟`)) {
+    if (!(await erpConfirm(`اليوم المستهدف (${targetDate}) يحتوي بالفعل على بيانات وتوزيعات سابقة. هل تريد استبدالها/دمجها مع بيانات اليوم المنقول؟`, { danger: false }))) {
       return;
     }
   }
@@ -5425,66 +4841,6 @@ function confirmMoveOrCopyDistribution() {
 // Popup Quick Calculator
 // ============================================================================
 
-// Pure-JS CSP-Safe Recursive-Descent Arithmetic Evaluator (zero eval / zero Function)
-function evaluateArithmeticExpression(rawExpr) {
-  if (typeof rawExpr !== 'string') return NaN;
-  const expr = rawExpr.replace(/×/g, '*').replace(/÷/g, '/').replace(/\s+/g, '');
-  if (!expr || expr.length > 120 || !/^[0-9+\-*/.()]+$/.test(expr)) return NaN;
-
-  let pos = 0;
-  function parseExpr() {
-    let val = parseTerm();
-    while (pos < expr.length && (expr[pos] === '+' || expr[pos] === '-')) {
-      const op = expr[pos++];
-      const right = parseTerm();
-      val = op === '+' ? val + right : val - right;
-    }
-    return val;
-  }
-  function parseTerm() {
-    let val = parseFactor();
-    while (pos < expr.length && (expr[pos] === '*' || expr[pos] === '/')) {
-      const op = expr[pos++];
-      const right = parseFactor();
-      if (op === '/') {
-        if (right === 0) return NaN;
-        val = val / right;
-      } else {
-        val = val * right;
-      }
-    }
-    return val;
-  }
-  function parseFactor() {
-    if (pos < expr.length && (expr[pos] === '+' || expr[pos] === '-')) {
-      const sign = expr[pos++] === '-' ? -1 : 1;
-      return sign * parseFactor();
-    }
-    if (expr[pos] === '(') {
-      pos++;
-      const val = parseExpr();
-      if (expr[pos] !== ')') return NaN;
-      pos++;
-      return val;
-    }
-    const start = pos;
-    let hasDot = false;
-    while (pos < expr.length && ((expr[pos] >= '0' && expr[pos] <= '9') || expr[pos] === '.')) {
-      if (expr[pos] === '.') {
-        if (hasDot) return NaN;
-        hasDot = true;
-      }
-      pos++;
-    }
-    if (pos === start) return NaN;
-    const num = parseFloat(expr.slice(start, pos));
-    return Number.isFinite(num) ? num : NaN;
-  }
-
-  const result = parseExpr();
-  if (pos !== expr.length || !Number.isFinite(result)) return NaN;
-  return Number(result.toFixed(4));
-}
 
 let calcDisplayVal = '0';
 function initQuickCalculator() {
@@ -5547,19 +4903,19 @@ function initQuickCalculator() {
 // Smart Actions: Copy Previous Day & Carry-Over Remaining Balance
 // ============================================================================
 
-function copyPreviousDayDistribution() {
+async function copyPreviousDayDistribution() {
   const allDates = Object.keys(state.data.entries).sort();
   const prevDates = allDates.filter(d => d < state.selectedDate && Object.keys(state.data.entries[d] || {}).length > 0);
 
   if (prevDates.length === 0) {
-    alert('لا توجد توزيعة مسجلة في أي يوم سابق لنسخها.');
+    erpAlert('لا توجد توزيعة مسجلة في أي يوم سابق لنسخها.');
     return;
   }
 
   const lastDate = prevDates[prevDates.length - 1];
   const prevEntries = state.data.entries[lastDate];
 
-  if (!confirm(`هل تريد نسخ مبالغ التوزيع من يوم (${lastDate}) إلى اليوم الحالي (${state.selectedDate})؟`)) {
+  if (!(await erpConfirm(`هل تريد نسخ مبالغ التوزيع من يوم (${lastDate}) إلى اليوم الحالي (${state.selectedDate})؟`, { danger: false }))) {
     return;
   }
 
@@ -5579,7 +4935,7 @@ function copyPreviousDayDistribution() {
   showToast(`تم نسخ توزيعة يوم ${lastDate} بنجاح 📋`);
 }
 
-function carryOverRemainingToNextWorkday() {
+async function carryOverRemainingToNextWorkday() {
   const totals = getDayTotals(state.selectedDate);
   if (totals.remaining <= 0) return;
 
@@ -5592,7 +4948,7 @@ function carryOverRemainingToNextWorkday() {
   const nextDateKey = formatDateKey(nextDt.getFullYear(), nextDt.getMonth() + 1, nextDt.getDate());
 
   const remAmount = totals.remaining;
-  if (!confirm(`هل تريد ترحيل المتبقي (${formatNumber(remAmount)} ر.ق) ليُضاف إلى مستلم يوم العمل التالي (${nextDateKey})؟`)) {
+  if (!(await erpConfirm(`هل تريد ترحيل المتبقي (${formatNumber(remAmount)} ر.ق) ليُضاف إلى مستلم يوم العمل التالي (${nextDateKey})؟`, { danger: false }))) {
     return;
   }
 
@@ -6123,7 +5479,7 @@ function handleSaveTankerDelivery() {
     closeTankerModal();
     renderTankerTab();
   } catch (err) {
-    alert(err.message);
+    erpAlert(err.message);
   }
 }
 
@@ -6635,108 +5991,60 @@ function exportTankerCsv() {
   }
   const prjLabel = state.tankerProjectFilter !== 'all' ? `_${state.tankerProjectFilter}` : '';
   const filename = isEn
-    ? `Tanker_Diesel_Disbursement_${periodLabel}${prjLabel}.csv`
-    : `كشف_سولار_التانكر_والمشاريع_${periodLabel}${prjLabel}.csv`;
+    ? `Tanker_Diesel_Disbursement_${periodLabel}${prjLabel}.xlsx`
+    : `كشف_سولار_التانكر_والمشاريع_${periodLabel}${prjLabel}.xlsx`;
 
-  const csvRows = [];
-  csvRows.push([isEn ? '=== HELIOPOLIS ELECTRICITY, TRADING & CONTRACTING CO. LLC. ===' : '=== شركة هليوبولس للكهرباء و التجارة و المقاولات ذ.م.م. (HELIOPOLIS ELECTRICITY, TRADING & CONTRACTING CO. LLC.) ===']);
-  csvRows.push([isEn ? '=== DIESEL DISBURSEMENT & PROJECT ALLOCATION STATEMENT ===' : '=== كشف تفريغ وتوزيع السولار على المشاريع (DIESEL DISBURSEMENT STATEMENT) ===']);
-  csvRows.push([isEn ? 'Report Generated Date' : 'تاريخ استخراج التقرير', getLocalTodayDateKey()]);
-  csvRows.push([isEn ? 'Statement Period' : 'فترة الكشف', periodLabel]);
-  if (state.tankerProjectFilter !== 'all') {
-    csvRows.push([isEn ? 'Allocated Project' : 'المشروع المخصص', state.tankerProjectFilter]);
-  }
-  csvRows.push([isEn ? 'Total Diesel Volume (Liters)' : 'إجمالي كمية الديزل (لتر)', kpis.totalLiters]);
-  csvRows.push([isEn ? 'Total Expenditures (QAR)' : 'إجمالي المبلغ المدفوع (ر.ق)', kpis.totalAmount]);
-  csvRows.push([isEn ? 'Weighted Average Price / Liter (QAR)' : 'متوسط سعر اللتر المرجح (ر.ق)', kpis.avgPrice]);
-  csvRows.push([isEn ? 'Supplied Projects Count' : 'عدد المواقع المستفيدة', kpis.projectsCount]);
-  csvRows.push([]);
+  const corpTitle = isEn
+    ? 'HELIOPOLIS ELECTRICITY, TRADING & CONTRACTING CO. LLC. — DIESEL STATEMENT'
+    : 'شركة هليوبولس للكهرباء و التجارة و المقاولات ذ.م.م. — كشف سولار التانكر والمشاريع';
+  const subInfo = isEn
+    ? `Period: ${periodLabel}${state.tankerProjectFilter !== 'all' ? ` | Project: ${state.tankerProjectFilter}` : ''} | Generated: ${getLocalTodayDateKey()}`
+    : `الفترة: ${periodLabel}${state.tankerProjectFilter !== 'all' ? ` | المشروع: ${state.tankerProjectFilter}` : ''} | تاريخ الاستخراج: ${getLocalTodayDateKey()}`;
 
-  // Table header
-  csvRows.push(isEn ? [
-    '#',
-    'Date',
-    'Project / Site',
-    'Quantity (Liters)',
-    'Price / Liter (QAR)',
-    'Invoice Total (QAR)',
-    'Invoice / Voucher Ref',
-    'Site Receiver',
-    'Supplier / Tanker',
-    'Notes'
-  ] : [
-    'م',
-    'التاريخ',
-    'المشروع / الموقع',
-    'الكمية (لتر)',
-    'سعر اللتر (ر.ق)',
-    'إجمالي الفاتورة (ر.ق)',
-    'رقم الفاتورة / البون',
-    'المستلم بالموقع',
-    'المورد / التانكر',
-    'ملاحظات'
-  ]);
+  const summarySheet = {
+    name: isEn ? 'Summary & Projects' : 'ملخص وتوزيع المشاريع',
+    rtl: !isEn,
+    title: corpTitle,
+    subtitle: subInfo,
+    headers: isEn
+      ? ['Project / Site', 'Consumed Volume (L)', 'Volume %', 'Total Cost (QAR)', 'Cost %']
+      : ['المشروع / الموقع', 'الكمية المستهلكة (لتر)', 'نسبة الاستهلاك %', 'إجمالي التكلفة (ر.ق)', 'نسبة التكلفة %'],
+    rows: kpis.projectsBreakdown.length > 0
+      ? kpis.projectsBreakdown.map(p => [p.project, p.liters, `${p.percentLiters}%`, p.amount, `${p.percentAmount}%`])
+      : [[isEn ? 'No deliveries recorded' : 'لا توجد توريدات مسجلة', 0, '0%', 0, '0%']],
+    totalsRow: isEn
+      ? [`TOTAL (${kpis.projectsCount} Sites | Avg ${kpis.avgPrice.toFixed(3)} QAR/L)`, kpis.totalLiters, '100%', kpis.totalAmount, '100%']
+      : [`الإجمالي العام (${kpis.projectsCount} موقع | متوسط ${kpis.avgPrice.toFixed(3)} ر.ق/لتر)`, kpis.totalLiters, '100%', kpis.totalAmount, '100%']
+  };
 
-  deliveries.forEach((d, idx) => {
-    csvRows.push([
+  const detailSheet = {
+    name: isEn ? 'Diesel Deliveries' : 'سجل تفريغ السولار',
+    rtl: !isEn,
+    title: corpTitle,
+    subtitle: subInfo,
+    headers: isEn
+      ? ['#', 'Date', 'Project / Site', 'Quantity (L)', 'Price / L (QAR)', 'Total (QAR)', 'Invoice / Voucher', 'Receiver', 'Supplier / Tanker', 'Notes']
+      : ['م', 'التاريخ', 'المشروع / الموقع', 'الكمية (لتر)', 'سعر اللتر (ر.ق)', 'إجمالي الفاتورة (ر.ق)', 'رقم الفاتورة / البون', 'المستلم بالموقع', 'المورد / التانكر', 'ملاحظات'],
+    rows: deliveries.map((d, idx) => [
       idx + 1,
       d.date,
       d.project,
-      d.liters,
-      d.pricePerLiter,
-      d.amount,
+      Number(d.liters) || 0,
+      Number(d.pricePerLiter) || 0,
+      Number(d.amount) || 0,
       d.invoiceNo || '-',
       d.receiver || '-',
       d.supplier || '-',
       d.notes || '-'
-    ]);
-  });
+    ]),
+    totalsRow: isEn
+      ? ['TOTAL', '', `${kpis.projectsCount} Sites`, kpis.totalLiters, kpis.avgPrice, kpis.totalAmount, `${deliveries.length} Vouchers`, '', '', '']
+      : ['الإجمالي', '', `${kpis.projectsCount} موقع`, kpis.totalLiters, kpis.avgPrice, kpis.totalAmount, `${deliveries.length} بون`, '', '', '']
+  };
 
-  csvRows.push([]);
-  csvRows.push(isEn ? [
-    'Grand Total',
-    '',
-    `${kpis.projectsCount} Sites`,
-    kpis.totalLiters,
-    kpis.avgPrice,
-    kpis.totalAmount,
-    `${deliveries.length} Deliveries`,
-    '',
-    '',
-    ''
-  ] : [
-    'الإجمالي العام',
-    '',
-    `${kpis.projectsCount} موقع`,
-    kpis.totalLiters,
-    kpis.avgPrice,
-    kpis.totalAmount,
-    `${deliveries.length} بون`,
-    '',
-    '',
-    ''
-  ]);
-
-  if (kpis.projectsBreakdown.length > 0) {
-    csvRows.push([]);
-    csvRows.push([isEn ? '=== Fuel & Cost Allocation Breakdown ===' : '=== توزيع التكلفة والكميات حسب المشاريع ===']);
-    csvRows.push(isEn
-      ? ['Project / Site', 'Consumed Volume (L)', 'Volume %', 'Total Cost (QAR)', 'Cost %']
-      : ['المشروع / الموقع', 'الكمية المستهلكة (لتر)', 'نسبة الاستهلاك %', 'إجمالي التكلفة (ر.ق)', 'نسبة التكلفة %']);
-    kpis.projectsBreakdown.forEach(p => {
-      csvRows.push([p.project, p.liters, `${p.percentLiters}%`, p.amount, `${p.percentAmount}%`]);
-    });
-  }
-
-  const csvString = '\uFEFF' + csvRows.map(r => r.map(formatCsvCell).join(',')).join('\n');
-  const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-  showToast(isEn ? 'Tanker statement exported to Excel successfully 📊' : 'تم تصدير كشف سولار التانكر إلى Excel بنجاح 📊');
+  const xlsxBytes = createStyledXlsxWorkbook([summarySheet, detailSheet]);
+  triggerXlsxDownload(xlsxBytes, filename);
+  showToast(isEn ? 'Styled Excel (.xlsx) exported successfully 📊' : 'تم تصدير ملف Excel المنسّق (.xlsx) بنجاح 📊');
 }
 
 function openTankerPrintModal() {
@@ -6976,7 +6284,7 @@ function stepWorkday(direction) {
 function addSinglePerson(name, role, meta) {
   const cleanName = name.trim();
   if (!cleanName) {
-    alert('يرجى كتابة الاسم أولاً');
+    erpAlert('يرجى كتابة الاسم أولاً');
     return false;
   }
   const nextNum = state.data.people.length + 1;
@@ -7000,24 +6308,30 @@ function addSinglePerson(name, role, meta) {
 }
 
 function exportCurrentViewToExcel() {
-  let csvRows = [];
-  let filename = `كشف_حساب_${ARABIC_MONTHS[state.month]}_${state.year}.csv`;
+  if (state.activeTab === 'tanker') {
+    exportTankerCsv();
+    return;
+  }
+
+  const CORP_AR = 'شركة هليوبولس للكهرباء و التجارة و المقاولات ذ.م.م.';
+  const CORP_EN = 'HELIOPOLIS ELECTRICITY, TRADING & CONTRACTING CO. LLC.';
+  const todayGen = getLocalTodayDateKey();
+  let sheets = [];
+  let filename = `كشف_حساب_${ARABIC_MONTHS[state.month]}_${state.year}.xlsx`;
 
   if (state.activeTab === 'person') {
     const person = state.data.people.find(p => p.id === state.selectedPersonId) || state.data.people[0];
     if (!person) {
-      alert('لا يوجد شخص لتصدير صفحته');
+      erpAlert('لا يوجد شخص لتصدير صفحته');
       return;
     }
     const dispName = getPersonDisplayName(person);
-    filename = `صفحة_${dispName}_${state.year}.csv`;
-    csvRows.push(['رقم الشخص', person.num, 'الاسم', dispName, 'الفئة', person.role === 'driver' ? 'سائق' : 'ستاف', 'السيارة/القسم', person.meta || '']);
-    csvRows.push([]);
-    csvRows.push(['التاريخ', 'اليوم', 'الفلوس اللي استلمها (ر.ق)', 'الفواتير المقدمة - بيتي كاش (ر.ق)', 'الكاش المرتجع في اليد (ر.ق)', 'البيان / الملاحظات']);
+    filename = `صفحة_${dispName}_${state.year}.xlsx`;
 
     let totalCCents = 0;
     let totalICents = 0;
     let totalRetCents = 0;
+    const detailRows = [];
     for (let m = 1; m <= 12; m++) {
       const days = getDaysInMonth(state.year, m);
       for (let d = 1; d <= days; d++) {
@@ -7027,7 +6341,7 @@ function exportCurrentViewToExcel() {
           totalCCents += toCents(e.cash);
           totalICents += toCents(e.invoice);
           totalRetCents += toCents(e.returnedCash || 0);
-          csvRows.push([dk, getArabicDayName(state.year, m, d), e.cash, e.invoice, e.returnedCash || 0, e.note || '']);
+          detailRows.push([dk, getArabicDayName(state.year, m, d), e.cash, e.invoice, e.returnedCash || 0, e.note || '']);
         }
       }
     }
@@ -7035,20 +6349,42 @@ function exportCurrentViewToExcel() {
     const totalI = fromCents(totalICents);
     const totalRet = fromCents(totalRetCents);
     const netBalance = fromCents(totalCCents - (totalICents + totalRetCents));
-    csvRows.push(['الإجمالي الكلي (ر.ق)', '', totalC, totalI, totalRet, `الصافي: ${netBalance} ر.ق`]);
+
+    sheets = [
+      {
+        name: 'ملخص الحساب',
+        rtl: true,
+        title: `${CORP_AR} — كشف حساب شخصي`,
+        subtitle: `الاسم: ${dispName} (#${person.num}) | الفئة: ${person.role === 'driver' ? 'سائق' : 'ستاف'} | السنة: ${state.year} | تاريخ الاستخراج: ${todayGen}`,
+        headers: ['البيان', 'القيمة'],
+        rows: [
+          ['رقم الشخص', person.num],
+          ['الاسم', dispName],
+          ['الفئة', person.role === 'driver' ? 'سائق' : 'ستاف'],
+          ['السيارة / القسم', person.meta || '-'],
+          ['إجمالي السلف المستلمة (ر.ق)', totalC],
+          ['إجمالي الفواتير المقدمة (ر.ق)', totalI],
+          ['إجمالي الكاش المرتجع باليد (ر.ق)', totalRet]
+        ],
+        totalsRow: ['صافي الموقف النهائي (ر.ق)', netBalance]
+      },
+      {
+        name: 'سجل الحركات',
+        rtl: true,
+        title: `${CORP_AR} — حركات ${dispName} (${state.year})`,
+        subtitle: `عدد الحركات المسجلة: ${detailRows.length}`,
+        headers: ['التاريخ', 'اليوم', 'الفلوس المستلمة (ر.ق)', 'الفواتير المقدمة (ر.ق)', 'الكاش المرتجع (ر.ق)', 'البيان / الملاحظات'],
+        rows: detailRows,
+        totalsRow: ['الإجمالي الكلي', '', totalC, totalI, totalRet, `الصافي: ${netBalance} ر.ق`]
+      }
+    ];
   } else if (state.activeTab === 'annual') {
     let mFrom = Number(state.annualFromMonth) || 1;
     let mTo = Number(state.annualToMonth) || 12;
     if (mFrom > mTo) { const tmp = mFrom; mFrom = mTo; mTo = tmp; }
-    filename = `التقرير_السنوي_${state.year}.csv`;
+    filename = `التقرير_السنوي_${state.year}.xlsx`;
     const monthsRange = [];
     for (let m = mFrom; m <= mTo; m++) monthsRange.push(m);
-
-    const header = ['الرقم', 'الاسم', 'الفئة'];
-    monthsRange.forEach(m => header.push(ARABIC_MONTHS[m]));
-    header.push('توتال الفلوس بالفترة (ر.ق)', 'توتال الفواتير بالفترة (ر.ق)');
-    csvRows.push(header);
-
     const isInv = state.annualDataType === 'invoices';
 
     const monthSummary = {};
@@ -7073,17 +6409,11 @@ function exportCurrentViewToExcel() {
       grandInvoicesCents += invCents;
     });
 
-    // Summary Row 1: Received per month
-    const recRow = ['', 'توتال المستلم بالشهر', 'الوارد'];
-    monthsRange.forEach(m => recRow.push(monthSummary[m].rec));
-    recRow.push(fromCents(grandReceivedCents), '-');
-    csvRows.push(recRow);
-
-    // Summary Row 2: Distributed per month
-    const distRow = ['', 'توتال الموزع بالشهر', 'المنصرف'];
-    monthsRange.forEach(m => distRow.push(monthSummary[m].dist));
-    distRow.push(fromCents(grandDistributedCents), fromCents(grandInvoicesCents));
-    csvRows.push(distRow);
+    const header = ['الرقم', 'الاسم', 'الفئة', ...monthsRange.map(m => ARABIC_MONTHS[m]), 'توتال الفلوس بالفترة (ر.ق)', 'توتال الفواتير بالفترة (ر.ق)'];
+    const matrixRows = [
+      ['', 'توتال المستلم بالشهر', 'الوارد', ...monthsRange.map(m => monthSummary[m].rec), fromCents(grandReceivedCents), 0],
+      ['', 'توتال الموزع بالشهر', 'المنصرف', ...monthsRange.map(m => monthSummary[m].dist), fromCents(grandDistributedCents), fromCents(grandInvoicesCents)]
+    ];
 
     const annualPeople = getReportablePeople(state.year);
     annualPeople.forEach(p => {
@@ -7097,114 +6427,171 @@ function exportCurrentViewToExcel() {
         row.push(isInv ? mt.invoice : mt.cash);
       });
       row.push(fromCents(pCashCents), fromCents(pInvCents));
-      csvRows.push(row);
+      matrixRows.push(row);
     });
 
-    // Grand Totals Footer Row
-    const footRow = ['', 'التوتال العام للشهور', 'الكل'];
-    monthsRange.forEach(m => {
-      footRow.push(isInv ? monthSummary[m].inv : monthSummary[m].dist);
-    });
-    footRow.push(fromCents(grandDistributedCents), fromCents(grandInvoicesCents));
-    csvRows.push(footRow);
-  } else if (state.activeTab === 'custody') {
-    filename = `سجل_عهدة_الشركة_${state.year}.csv`;
-    csvRows.push(['=== دفعات العهدة المستلمة من الشركة ===']);
-    csvRows.push(['م', 'التاريخ', 'المبلغ (ر.ق)', 'رقم السند/الشيك', 'البيان']);
-    let totalCustRecCents = 0;
-    (state.data.custodyReceipts || []).forEach((r, idx) => {
-      totalCustRecCents += toCents(r.amount);
-      csvRows.push([idx + 1, r.date, r.amount, r.ref || '', r.note || '']);
-    });
-    csvRows.push(['إجمالي دفعات العهدة', '', fromCents(totalCustRecCents), '', '']);
-    csvRows.push([]);
-    csvRows.push(['=== كشوف الفواتير والتسويات المسلمة للشركة ===']);
-    csvRows.push(['م', 'التاريخ', 'الفترة', 'المبلغ (ر.ق)', 'رقم الكشف', 'البيان']);
-    let totalCustSetCents = 0;
-    (state.data.custodySettlements || []).forEach((s, idx) => {
-      if (s.status !== 'reversed') {
-        totalCustSetCents += toCents(s.amount);
+    const footRow = ['', 'التوتال العام للشهور', 'الكل', ...monthsRange.map(m => (isInv ? monthSummary[m].inv : monthSummary[m].dist)), fromCents(grandDistributedCents), fromCents(grandInvoicesCents)];
+
+    const monthlySummaryRows = monthsRange.map(m => [
+      m,
+      ARABIC_MONTHS[m],
+      monthSummary[m].rec,
+      monthSummary[m].dist,
+      monthSummary[m].inv,
+      subMoney(monthSummary[m].rec, monthSummary[m].dist)
+    ]);
+
+    sheets = [
+      {
+        name: 'ملخص الشهور',
+        rtl: true,
+        title: `${CORP_AR} — الملخص السنوي (${state.year})`,
+        subtitle: `الفترة: من ${ARABIC_MONTHS[mFrom]} إلى ${ARABIC_MONTHS[mTo]} ${state.year} | تاريخ الاستخراج: ${todayGen}`,
+        headers: ['رقم الشهر', 'الشهر', 'المستلم من الخزنة (ر.ق)', 'الموزع على الأشخاص (ر.ق)', 'الفواتير المقدمة (ر.ق)', 'الفارق (ر.ق)'],
+        rows: monthlySummaryRows,
+        totalsRow: ['', 'التوتال العام للشهور', fromCents(grandReceivedCents), fromCents(grandDistributedCents), fromCents(grandInvoicesCents), subMoney(fromCents(grandReceivedCents), fromCents(grandDistributedCents))]
+      },
+      {
+        name: 'توزيع الأشخاص',
+        rtl: true,
+        title: `${CORP_AR} — مصفوفة الأشخاص السنوية (${state.year})`,
+        subtitle: `نوع العرض: ${isInv ? 'الفواتير المقدمة' : 'النقدية الموزعة'}`,
+        headers: header,
+        rows: matrixRows,
+        totalsRow: footRow
       }
-      csvRows.push([idx + 1, s.date, s.period || '', s.amount, s.ref || '', s.note || '']);
-    });
-    csvRows.push(['إجمالي التسويات المسلمة', '', '', fromCents(totalCustSetCents), '', '']);
-    csvRows.push([]);
-    csvRows.push(['صافي رصيد العهدة (دفعات - تسويات)', '', '', fromCents(totalCustRecCents - totalCustSetCents), '', '']);
+    ];
+
+    if (typeof computeAnnualChartsData === 'function') {
+      const ch = computeAnnualChartsData(state.data, state.year);
+      if (ch.categories.length > 0 || ch.dieselProjects.length > 0) {
+        const insightRows = [
+          ...ch.categories.map(c => ['بند مصروف', c.arLabel, c.amount, `${c.percent}%`]),
+          ...ch.dieselProjects.map(p => ['سولار مشروع', `${p.project} (${p.liters} لتر)`, p.amount, `${p.percentAmount}%`])
+        ];
+        sheets.push({
+          name: 'تحليل المصروفات والسولار',
+          rtl: true,
+          title: `${CORP_AR} — تحليل البنود وسولار المشاريع (${state.year})`,
+          subtitle: `إجمالي سولار التانكر: ${formatNumber(ch.dieselTotalLiters)} لتر (${formatNumber(ch.dieselTotalAmount)} ر.ق)`,
+          headers: ['التصنيف', 'البند / المشروع', 'الإجمالي (ر.ق)', 'النسبة %'],
+          rows: insightRows,
+          totalsRow: ['الإجمالي', 'إجمالي سولار التانكر بالعام', ch.dieselTotalAmount, '100%']
+        });
+      }
+    }
+  } else if (state.activeTab === 'custody') {
+    filename = `سجل_عهدة_الشركة_${state.year}.xlsx`;
+    let totalCustRecCents = 0;
+    const recRows = [...(state.data.custodyReceipts || [])]
+      .sort((a, b) => (a.date || '').localeCompare(b.date || ''))
+      .map((r, idx) => {
+        totalCustRecCents += toCents(r.amount);
+        return [idx + 1, r.date, r.amount, r.ref || '', r.note || ''];
+      });
+
+    let totalCustSetCents = 0;
+    const setRows = [...(state.data.custodySettlements || [])]
+      .sort((a, b) => (a.date || '').localeCompare(b.date || ''))
+      .map((s, idx) => {
+        if (s.status !== 'reversed') totalCustSetCents += toCents(s.amount);
+        return [idx + 1, s.date, s.period || '', s.amount, s.ref || '', s.note || ''];
+      });
+
+    const netCustody = fromCents(totalCustRecCents - totalCustSetCents);
+    sheets = [
+      {
+        name: 'ملخص عهدة الشركة',
+        rtl: true,
+        title: `${CORP_AR} — ملخص عهدة الشركة`,
+        subtitle: `السنة: ${state.year} | تاريخ الاستخراج: ${todayGen}`,
+        headers: ['البند', 'المبلغ (ر.ق)'],
+        rows: [
+          ['إجمالي دفعات العهدة المستلمة من الشركة', fromCents(totalCustRecCents)],
+          ['إجمالي كشوف الفواتير والتسويات المسلمة', fromCents(totalCustSetCents)]
+        ],
+        totalsRow: ['صافي رصيد العهدة (دفعات - تسويات)', netCustody]
+      },
+      {
+        name: 'دفعات العهدة المستلمة',
+        rtl: true,
+        title: `${CORP_AR} — دفعات العهدة المستلمة`,
+        subtitle: `عدد الدفعات: ${recRows.length}`,
+        headers: ['م', 'التاريخ', 'المبلغ (ر.ق)', 'رقم السند / الشيك', 'البيان'],
+        rows: recRows,
+        totalsRow: ['الإجمالي', '', fromCents(totalCustRecCents), '', '']
+      },
+      {
+        name: 'تسويات الفواتير',
+        rtl: true,
+        title: `${CORP_AR} — كشوف الفواتير المسلمة للشركة`,
+        subtitle: `عدد التسويات: ${setRows.length}`,
+        headers: ['م', 'التاريخ', 'الفترة', 'المبلغ (ر.ق)', 'رقم الكشف', 'البيان'],
+        rows: setRows,
+        totalsRow: ['الإجمالي', '', '', fromCents(totalCustSetCents), '', '']
+      }
+    ];
   } else if (state.activeTab === 'dispatch') {
     const isEn = state.dispatchLang === 'en';
-    filename = isEn ? `Daily_Cash_Distribution_${state.selectedDate}.csv` : `كشف_الصرف_اليومي_${state.selectedDate}.csv`;
+    filename = isEn ? `Daily_Cash_Distribution_${state.selectedDate}.xlsx` : `كشف_الصرف_اليومي_${state.selectedDate}.xlsx`;
     const list = getDailyDispatchList(state.selectedDate, state.dispatchRoleFilter);
     const kpis = getDailyDispatchKpis(state.selectedDate, state.dispatchRoleFilter);
 
-    if (isEn) {
-      csvRows.push(['=== DAILY CASH DISTRIBUTION STATEMENT ===']);
-      csvRows.push(['Date', state.selectedDate]);
-      csvRows.push(['Total Disbursed (QAR)', fromCents(toCents(kpis.totalDisbursed))]);
-      csvRows.push(['Recipients Count', kpis.count]);
-      csvRows.push(['Drawer Balance Remaining', fromCents(toCents(kpis.drawerRemaining))]);
-      csvRows.push([]);
-      csvRows.push(['#', 'Recipient Name', 'Role', 'Vehicle/Dept', 'Amount Issued (QAR)', 'Purpose/Description', 'Signature']);
-      let totalCents = 0;
-      list.forEach((item, idx) => {
-        totalCents += item.cashCents;
-        const name = getPersonEnglishName(item.person);
-        const role = item.person.role === 'staff' ? 'Staff' : 'Driver';
-        const meta = translateDispatchMetaToEnglish(item.person.meta);
-        const note = translateDispatchNoteToEnglish(item.note);
-        csvRows.push([
+    let totalCents = 0;
+    const rows = list.map((item, idx) => {
+      totalCents += item.cashCents;
+      if (isEn) {
+        return [
           idx + 1,
-          formatCsvCell(name),
-          formatCsvCell(role),
-          formatCsvCell(meta),
+          getPersonEnglishName(item.person),
+          item.person.role === 'staff' ? 'Staff' : 'Driver',
+          translateDispatchMetaToEnglish(item.person.meta),
           fromCents(item.cashCents),
-          formatCsvCell(note),
+          translateDispatchNoteToEnglish(item.note),
           ''
-        ]);
-      });
-      csvRows.push([]);
-      csvRows.push(['TOTAL DISBURSED (QAR)', '', '', '', fromCents(totalCents), '', '']);
-    } else {
-      csvRows.push(['=== كشف وسند توزيع النقدية اليومي ===']);
-      csvRows.push(['التاريخ', state.selectedDate]);
-      csvRows.push(['إجمالي المنصرف (ر.ق)', fromCents(toCents(kpis.totalDisbursed))]);
-      csvRows.push(['عدد المستلمين', kpis.count]);
-      csvRows.push(['المتبقي بالدرج/الخزنة', fromCents(toCents(kpis.drawerRemaining))]);
-      csvRows.push([]);
-      csvRows.push(['م', 'اسم المستلم', 'الصفة', 'السيارة أو القسم', 'المبلغ المستلم (ر.ق)', 'البيان والغرض', 'توقيع الاستلام']);
-      let totalCents = 0;
-      list.forEach((item, idx) => {
-        totalCents += item.cashCents;
-        const role = item.person.role === 'staff' ? 'موظف' : 'سائق';
-        csvRows.push([
-          idx + 1,
-          formatCsvCell(item.person.name),
-          formatCsvCell(role),
-          formatCsvCell(item.person.meta || ''),
-          fromCents(item.cashCents),
-          formatCsvCell(item.note || ''),
-          ''
-        ]);
-      });
-      csvRows.push([]);
-      csvRows.push(['إجمالي المبالغ المنصرفة (ر.ق)', '', '', '', fromCents(totalCents), '', '']);
-    }
+        ];
+      }
+      return [
+        idx + 1,
+        getPersonDisplayName(item.person),
+        item.person.role === 'staff' ? 'موظف' : 'سائق',
+        item.person.meta || '',
+        fromCents(item.cashCents),
+        item.note || '',
+        ''
+      ];
+    });
+
+    sheets = [
+      {
+        name: isEn ? 'Daily Cash Sheet' : 'كشف الصرف اليومي',
+        rtl: !isEn,
+        title: isEn ? `${CORP_EN} — DAILY CASH DISTRIBUTION` : `${CORP_AR} — كشف الصرف اليومي`,
+        subtitle: isEn
+          ? `Date: ${state.selectedDate} | Recipients: ${kpis.count} | Drawer Remaining: ${formatNumber(kpis.drawerRemaining)} QAR`
+          : `التاريخ: ${state.selectedDate} | عدد المستلمين: ${kpis.count} | المتبقي بالدرج: ${formatNumber(kpis.drawerRemaining)} ر.ق`,
+        headers: isEn
+          ? ['#', 'Recipient Name', 'Role', 'Vehicle / Dept', 'Amount Issued (QAR)', 'Purpose / Description', 'Signature']
+          : ['م', 'اسم المستلم', 'الصفة', 'السيارة أو القسم', 'المبلغ المستلم (ر.ق)', 'البيان والغرض', 'توقيع الاستلام'],
+        rows,
+        totalsRow: isEn
+          ? ['TOTAL', '', '', '', fromCents(totalCents), '', '']
+          : ['الإجمالي', '', '', '', fromCents(totalCents), '', '']
+      }
+    ];
   } else if (state.activeTab === 'safe') {
     const isYear = !!state.safeShowYear;
     const targetM = state.safeMonth || state.month;
-    filename = isYear 
-      ? `معاملاتي_مع_الخزنة_${state.year}.csv`
-      : `معاملاتي_مع_الخزنة_${ARABIC_MONTHS[targetM]}_${state.year}.csv`;
-    
-    csvRows.push(['=== كشف حساب معاملاتي مع الخزنة ===']);
-    csvRows.push(['الفترة', isYear ? `سنة ${state.year}` : `شهر ${ARABIC_MONTHS[targetM]} ${state.year}`]);
-    csvRows.push([]);
-    csvRows.push(['=== 1. السحوبات النقدية اليومية من الخزنة ===']);
-    csvRows.push(['م', 'التاريخ', 'المبلغ المسحوب (ر.ق)', 'الموزع سُلف', 'المتبقي']);
+    filename = isYear
+      ? `معاملاتي_مع_الخزنة_${state.year}.xlsx`
+      : `معاملاتي_مع_الخزنة_${ARABIC_MONTHS[targetM]}_${state.year}.xlsx`;
+    const periodLabel = isYear ? `سنة ${state.year}` : `شهر ${ARABIC_MONTHS[targetM]} ${state.year}`;
 
     const startM = isYear ? 1 : targetM;
     const endM = isYear ? 12 : targetM;
     let idxW = 1;
     let totalWCents = 0;
+    const wRows = [];
     for (let m = startM; m <= endM; m++) {
       const days = getDaysInMonth(state.year, m);
       for (let d = 1; d <= days; d++) {
@@ -7213,58 +6600,80 @@ function exportCurrentViewToExcel() {
         if (rec > 0) {
           totalWCents += toCents(rec);
           const totals = getDayTotals(dk);
-          csvRows.push([idxW++, dk, rec, totals.distributed, totals.remaining]);
+          wRows.push([idxW++, dk, rec, totals.distributed, totals.remaining]);
         }
       }
     }
-    const totalW = fromCents(totalWCents);
-    csvRows.push(['إجمالي سحوبات الفترة', '', totalW]);
-    csvRows.push([]);
 
-    csvRows.push(['=== 2. الفواتير المسلّمة للخزنة ===']);
-    csvRows.push(['م', 'التاريخ', 'المبلغ (ر.ق)', 'رقم الفاتورة/المرجع', 'البيان', 'الحالة']);
     const safeInvs = [...(isYear ? getSafeInvoicesForYear(state.year) : getSafeInvoicesForMonth(state.year, targetM))]
       .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
     let totalICents = 0;
-    safeInvs.forEach((inv, idx) => {
+    const invRows = safeInvs.map((inv, idx) => {
       const isRev = inv.status === 'reversed';
-      if (!isRev) {
-        totalICents += toCents(inv.amount);
-      }
-      const statusText = isRev ? `معكوسة (${inv.reversalReason || ''})` : 'نشطة';
-      csvRows.push([idx + 1, inv.date, inv.amount, inv.ref || '', inv.note || '', statusText]);
+      if (!isRev) totalICents += toCents(inv.amount);
+      return [idx + 1, inv.date, inv.amount, inv.ref || '', inv.note || '', isRev ? `معكوسة (${inv.reversalReason || ''})` : 'نشطة'];
     });
-    const totalI = fromCents(totalICents);
-    csvRows.push(['إجمالي فواتير الفترة النشطة', '', totalI]);
-    csvRows.push([]);
-    csvRows.push(['صافي الفترة المحددة (سحوبات - فواتير)', '', fromCents(totalWCents - totalICents)]);
 
     const fin = getSafeTabFinancials(state.year, targetM, isYear);
-    csvRows.push(['الرصيد الافتتاحي المرحل من قبل هذه الفترة', '', fin.priorOpeningBalance]);
-    csvRows.push(['الصافي التراكمي الشامل المعلق مع الخزنة', '', fin.cumulativeNet]);
+    sheets = [
+      {
+        name: 'ملخص الخزنة',
+        rtl: true,
+        title: `${CORP_AR} — ملخص معاملاتي مع الخزنة`,
+        subtitle: `الفترة: ${periodLabel} | تاريخ الاستخراج: ${todayGen}`,
+        headers: ['البند المحاسبي', 'المبلغ (ر.ق)'],
+        rows: [
+          ['الرصيد الافتتاحي المرحّل قبل الفترة', fin.priorOpeningBalance],
+          ['إجمالي سحوبات الفترة من الخزنة', fromCents(totalWCents)],
+          ['إجمالي الفواتير النشطة المسلّمة للخزنة', fromCents(totalICents)],
+          ['صافي الفترة المحددة (سحوبات - فواتير)', fromCents(totalWCents - totalICents)]
+        ],
+        totalsRow: ['الصافي التراكمي الشامل مع الخزنة', fin.cumulativeNet]
+      },
+      {
+        name: 'السحوبات من الخزنة',
+        rtl: true,
+        title: `${CORP_AR} — السحوبات اليومية (${periodLabel})`,
+        subtitle: `عدد أيام السحب: ${wRows.length}`,
+        headers: ['م', 'التاريخ', 'المبلغ المسحوب (ر.ق)', 'الموزع سُلف (ر.ق)', 'المتبقي (ر.ق)'],
+        rows: wRows,
+        totalsRow: ['الإجمالي', '', fromCents(totalWCents), '', '']
+      },
+      {
+        name: 'الفواتير المسلمة للخزنة',
+        rtl: true,
+        title: `${CORP_AR} — الفواتير المسلّمة للخزنة (${periodLabel})`,
+        subtitle: `عدد الفواتير: ${invRows.length}`,
+        headers: ['م', 'التاريخ', 'المبلغ (ر.ق)', 'رقم الفاتورة / المرجع', 'البيان', 'الحالة'],
+        rows: invRows,
+        totalsRow: ['إجمالي الفواتير النشطة', '', fromCents(totalICents), '', '', '']
+      }
+    ];
   } else {
     const daysCount = getDaysInMonth(state.year, state.month);
-    const header = ['الرقم', 'الاسم', 'الفئة', 'السيارة/القسم'];
     const workDays = [];
     for (let d = 1; d <= daysCount; d++) {
       if (state.hideFridaysInMonthly && getDayOfWeekIndex(state.year, state.month, d) === 5) continue;
       workDays.push(d);
-      header.push(`يوم ${d}`);
     }
-    header.push('إجمالي المبالغ بالشهر (ر.ق)', 'إجمالي الفواتير بالشهر (ر.ق)', 'إجمالي الكاش المرتجع بالشهر (ر.ق)');
-    csvRows.push(header);
 
-    const recRow = ['', 'إجمالي المستلم اليومي', 'الوارد', ''];
+    const header = ['الرقم', 'الاسم', 'الفئة', 'السيارة / القسم', ...workDays.map(d => `يوم ${d}`), 'إجمالي السلف (ر.ق)', 'إجمالي الفواتير (ر.ق)', 'الكاش المرتجع (ر.ق)'];
     let mRecCents = 0;
+    const recRow = ['', 'إجمالي المستلم اليومي', 'الوارد', ''];
     workDays.forEach(d => {
       const r = getDayReceived(formatDateKey(state.year, state.month, d));
       mRecCents += toCents(r);
       recRow.push(r);
     });
-    recRow.push(fromCents(mRecCents), '', '');
-    csvRows.push(recRow);
+    recRow.push(fromCents(mRecCents), 0, 0);
 
     const exportPeople = getReportablePeople(state.year);
+    let totCashC = 0;
+    let totInvC = 0;
+    let totRetC = 0;
+    const matrixRows = [recRow];
+    const summaryRows = [];
+
     exportPeople.forEach(p => {
       const row = [p.num, getPersonDisplayName(p), p.role === 'driver' ? 'سائق' : 'ستاف', p.meta || ''];
       workDays.forEach(d => {
@@ -7272,1822 +6681,43 @@ function exportCurrentViewToExcel() {
         row.push(e.cash || 0);
       });
       const mt = getPersonMonthTotals(p.id, state.year, state.month);
+      totCashC += toCents(mt.cash);
+      totInvC += toCents(mt.invoice);
+      totRetC += toCents(mt.returnedCash);
       row.push(mt.cash, mt.invoice, mt.returnedCash);
-      csvRows.push(row);
-    });
-  }
-
-  const csvString = '\uFEFF' + csvRows.map(r => r.map(formatCsvCell).join(',')).join('\n');
-  const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-  showToast('تم تصدير ملف Excel بنجاح 📊');
-}
-
-// ============================================================================
-// UNIVERSAL BILINGUAL CORPORATE PRINT ENGINE (ARABIC RTL & ENGLISH LTR)
-// Covers All Tabs (1..8) + Individual Voucher Modal + Replenishment Modal
-// (Tab 9 Tanker uses its dedicated custom print modal & engine)
-// ============================================================================
-
-function getTabReportMeta(tabId, isEn = false) {
-  const { y, m, d } = parseDateParts(state.selectedDate);
-  const dateDisplay = isEn
-    ? `${getEnglishDayName(y, m, d)}, ${d} ${ENGLISH_MONTHS[m]} ${y}`
-    : `${getArabicDayName(y, m, d)} ${d} ${ARABIC_MONTHS[m]} ${y}`;
-  const monthDisplay = isEn
-    ? `${ENGLISH_MONTHS[state.month]} ${state.year}`
-    : `شهر ${ARABIC_MONTHS[state.month]} ${state.year}`;
-
-  switch (tabId) {
-    case 'daily':
-      return {
-        badgeAr: `1. كشف التسجيل والتوزيع اليومي — ${getArabicDayName(y, m, d)} ${d} ${ARABIC_MONTHS[m]} ${y}`,
-        title: isEn ? 'DAILY PETTY CASH DISTRIBUTION & INVOICES STATEMENT' : 'كشف التسجيل والتوزيع اليومي للعهدة النقدية والفواتير',
-        subtitle: isEn ? `Daily Cash & Invoices Register — ${dateDisplay}` : `كشف التسجيل والتوزيع اليومي — ${dateDisplay}`,
-        voucherNo: `DLY-${state.selectedDate.replace(/-/g, '')}-001`,
-        periodText: dateDisplay,
-        defaultOrientation: 'portrait'
-      };
-    case 'monthly':
-      return {
-        badgeAr: `2. الكشف الشهري المجمع — شهر ${ARABIC_MONTHS[state.month]} ${state.year}`,
-        title: isEn ? `MONTHLY CONSOLIDATED PETTY CASH MATRIX — ${ENGLISH_MONTHS[state.month].toUpperCase()} ${state.year}` : `الكشف الشهري المجمع للعهدة والفواتير — ${ARABIC_MONTHS[state.month]} ${state.year}`,
-        subtitle: isEn ? `Monthly Consolidated Statement — ${monthDisplay}` : `كشف الشهر الشامل — ${ARABIC_MONTHS[state.month]} ${state.year}`,
-        voucherNo: `MTH-${state.year}${String(state.month).padStart(2, '0')}-001`,
-        periodText: monthDisplay,
-        defaultOrientation: 'landscape'
-      };
-    case 'dispatch':
-      return {
-        badgeAr: `3. كشف الصرف اليومي — ${getArabicDayName(y, m, d)} ${d} ${ARABIC_MONTHS[m]} ${y}`,
-        title: isEn ? 'DAILY PETTY CASH DISBURSEMENT STATEMENT' : 'كشف الصرف اليومي للعهدة النقدية (DAILY DISBURSEMENT SHEET)',
-        subtitle: isEn ? `Daily Cash Distribution Sheet — ${dateDisplay}` : `كشف وسند الصرف اليومي - عهدة النقدية (QAR) — ${dateDisplay}`,
-        voucherNo: `DCD-${state.selectedDate.replace(/-/g, '')}-001`,
-        periodText: dateDisplay,
-        defaultOrientation: 'portrait'
-      };
-    case 'person': {
-      const person = state.data.people.find(p => p.id === state.selectedPersonId) || state.data.people[0];
-      const pName = person ? getPersonPrintDisplayName(person, isEn) : (isEn ? 'Individual Account' : 'حساب فردي');
-      const pNum = person ? String(person.num).padStart(3, '0') : '000';
-      return {
-        badgeAr: person ? `4. كشف حساب شخصي: ${getPersonDisplayName(person)} (#${person.num})` : '4. كشف حساب شخصي',
-        title: isEn ? `INDIVIDUAL PETTY CASH ACCOUNT LEDGER — ${pName.toUpperCase()} (#${person ? person.num : '-'})` : `كشف حساب وعهدة شخصي تفصيلي — ${pName} (#${person ? person.num : '-'})`,
-        subtitle: isEn ? `Account Statement: ${pName} (#${person ? person.num : '-'})` : `كشف حساب وعهدة: ${pName} (#${person ? person.num : '-'})`,
-        voucherNo: `PRS-${state.year}${String(state.month).padStart(2, '0')}-${pNum}`,
-        periodText: monthDisplay,
-        defaultOrientation: 'portrait'
-      };
-    }
-    case 'annual': {
-      const fromM = Math.min(state.annualFromMonth || 1, state.annualToMonth || 12);
-      const toM = Math.max(state.annualFromMonth || 1, state.annualToMonth || 12);
-      const rangeStr = isEn
-        ? `${ENGLISH_MONTHS[fromM]} to ${ENGLISH_MONTHS[toM]} ${state.year}`
-        : `من ${ARABIC_MONTHS[fromM]} إلى ${ARABIC_MONTHS[toM]} ${state.year}`;
-      return {
-        badgeAr: `5. كشف الشهور والتقرير السنوي — سنة ${state.year} (${ARABIC_MONTHS[fromM]} - ${ARABIC_MONTHS[toM]})`,
-        title: isEn ? `ANNUAL & MULTI-MONTH PETTY CASH STATEMENT — ${state.year}` : `التقرير السنوي وتجميع حركة الشهور — سنة ${state.year}`,
-        subtitle: isEn ? `Annual Consolidated Statement — ${rangeStr}` : `التقرير السنوي وتجميع الشهور — ${rangeStr}`,
-        voucherNo: `ANN-${state.year}-001`,
-        periodText: rangeStr,
-        defaultOrientation: 'landscape'
-      };
-    }
-    case 'people':
-      return {
-        badgeAr: `6. دليل السائقين والموظفين وموقف العُهد — سنة ${state.year}`,
-        title: isEn ? `REGISTERED DRIVERS & STAFF CUSTODY DIRECTORY — ${state.year}` : `دليل السائقين والموظفين المسجلين وموقف العُهد — ${state.year}`,
-        subtitle: isEn ? `Registered Drivers & Staff Directory — ${state.year}` : `قائمة السائقين والستاف المسجلين — ${state.year}`,
-        voucherNo: `DIR-${state.year}-001`,
-        periodText: isEn ? `Fiscal Year ${state.year}` : `السنة المالية ${state.year}`,
-        defaultOrientation: 'portrait'
-      };
-    case 'custody':
-      return {
-        badgeAr: `7. سجل عهدة الشركة الكبيرة ومطابقة الخزنة — سنة ${state.year}`,
-        title: isEn ? `COMPANY PETTY CASH CUSTODY FUND & SAFE RECONCILIATION — ${state.year}` : `سجل عهدة الشركة الكبيرة وتسوية كشوف الفواتير — سنة ${state.year}`,
-        subtitle: isEn ? `Company Custody & Safe Reconciliation — Year ${state.year}` : `سجل عهدة الشركة ومطابقة الخزنة — سنة ${state.year}`,
-        voucherNo: `CST-${state.year}-001`,
-        periodText: isEn ? `Fiscal Year ${state.year} (${ENGLISH_MONTHS[state.month]})` : `سنة ${state.year} (شهر ${ARABIC_MONTHS[state.month]})`,
-        defaultOrientation: 'portrait'
-      };
-    case 'safe': {
-      const isYear = !!state.safeShowYear;
-      const targetM = state.safeMonth || state.month;
-      const scopeTxt = isYear
-        ? (isEn ? `Full Year ${state.year}` : `سنة ${state.year} كاملة`)
-        : (isEn ? `${ENGLISH_MONTHS[targetM]} ${state.year}` : `شهر ${ARABIC_MONTHS[targetM]} ${state.year}`);
-      return {
-        badgeAr: `8. كشف حساب معاملاتي مع الخزنة — ${isYear ? `سنة ${state.year}` : `شهر ${ARABIC_MONTHS[targetM]} ${state.year}`}`,
-        title: isEn ? `TREASURY WITHDRAWALS & INVOICE SETTLEMENTS STATEMENT` : `كشف حساب معاملاتي مع الخزنة (السحوبات وتسليم الفواتير)`,
-        subtitle: isEn ? `Treasury Transactions Statement — ${scopeTxt}` : `كشف حساب معاملاتي مع الخزنة — ${scopeTxt}`,
-        voucherNo: isYear ? `SAF-${state.year}YR-001` : `SAF-${state.year}${String(targetM).padStart(2, '0')}-001`,
-        periodText: scopeTxt,
-        defaultOrientation: 'portrait'
-      };
-    }
-    default:
-      return {
-        badgeAr: 'تقرير العهدة النقدية',
-        title: isEn ? 'PETTY CASH FINANCIAL STATEMENT' : 'بيان مالي للعهدة النقدية',
-        subtitle: dateDisplay,
-        voucherNo: `FIN-${state.year}-001`,
-        periodText: dateDisplay,
-        defaultOrientation: 'portrait'
-      };
-  }
-}
-
-function buildCorporateHeaderHtml(cfg) {
-  const isEn = !!cfg.isEn;
-  const compName = isEn
-    ? 'HELIOPOLIS ELECTRICITY, TRADING & CONTRACTING CO. LLC.'
-    : 'شركة هليوبولس للكهرباء و التجارة و المقاولات ذ.م.م.';
-  const deptName = cfg.deptName || (isEn
-    ? 'Corporate Treasury & Petty Cash Accounting Department'
-    : 'قسم الخزينة والعُهد النقدية والبيتي كاش — Corporate Treasury & Petty Cash Dept.');
-  const legalMeta = isEn
-    ? 'Official Website: heliopoliselectric.ae | Abu Dhabi: +971 2 641 2641 | Doha: +974 4463 4054'
-    : 'الموقع الرسمي: heliopoliselectric.ae | هاتف أبوظبي: 26412641 (971+) | الدوحة: 44634054 (974+)';
-
-  const kpisHtml = (Array.isArray(cfg.kpis) && cfg.kpis.length > 0)
-    ? `
-      <div class="dispatch-reconciliation-strip">
-        ${cfg.kpis.map(k => `
-          <div class="dispatch-recon-cell">
-            <span class="dispatch-recon-label">${escapeHtml(k.label)}</span>
-            <strong class="dispatch-recon-value ${k.colorClass || ''}">${escapeHtml(k.value)}</strong>
-          </div>
-        `).join('')}
-      </div>
-    `
-    : '';
-
-  return `
-    <div class="dispatch-corporate-header">
-      <div class="dispatch-corp-letterhead">
-        <div class="dispatch-corp-identity">
-          <div class="dispatch-corp-logo-group">
-            <img src="assets/heliopolis-logo-transparent.png" alt="HELIOPOLIS ELECTRICITY, TRADING & CONTRACTING CO. LLC." class="dispatch-corp-logo-img" />
-            <div>
-              <h2 class="dispatch-corp-legal-name">${escapeHtml(compName)}</h2>
-              <div class="dispatch-corp-division">${escapeHtml(deptName)}</div>
-              <div class="dispatch-corp-legal-meta">${escapeHtml(legalMeta)}</div>
-            </div>
-          </div>
-          <div class="dispatch-voucher-badge">
-            <h3 class="dispatch-voucher-title">${escapeHtml(cfg.docTitle || '')}</h3>
-          </div>
-        </div>
-        <div class="dispatch-corp-meta-wrap">
-          <table class="dispatch-corp-meta-box">
-            <tr>
-              <td><strong>${isEn ? 'Ref No:' : 'رقم السند:'}</strong></td>
-              <td style="font-family: monospace; font-weight: 800;">${escapeHtml(cfg.voucherNo || '-')}</td>
-            </tr>
-            <tr>
-              <td><strong>${isEn ? 'Period / Date:' : 'الفترة / التاريخ:'}</strong></td>
-              <td style="font-weight: 700;">${escapeHtml(cfg.periodText || '-')}</td>
-            </tr>
-            <tr>
-              <td><strong>${isEn ? 'Currency:' : 'العملة:'}</strong></td>
-              <td>${isEn ? 'Qatari Riyal (QAR)' : 'ريال قطري (QAR)'}</td>
-            </tr>
-            <tr>
-              <td><strong>${isEn ? 'Copy:' : 'النسخة:'}</strong></td>
-              <td>${escapeHtml(cfg.copyDest || (isEn ? 'Original - Accounts Dept.' : 'الأصل - قسم الحسابات'))}</td>
-            </tr>
-          </table>
-        </div>
-      </div>
-      ${kpisHtml}
-    </div>
-  `;
-}
-
-function buildCorporateFooterHtml(cfg) {
-  const isEn = !!cfg.isEn;
-  const hasTafqeet = cfg.tafqeetAmount !== null && cfg.tafqeetAmount !== undefined;
-  const tafqeetWords = hasTafqeet
-    ? (isEn ? moneyToEnglishWords(cfg.tafqeetAmount) : moneyToArabicWords(cfg.tafqeetAmount))
-    : '';
-  const tafqeetLbl = cfg.tafqeetLabel || (isEn ? 'Total Amount in Words:' : 'إجمالي المبلغ كتابة بالحروف:');
-
-  const sig1 = cfg.sig1 || (isEn ? 'Prepared By (Cash Custodian)' : 'إعداد / مسؤول العهدة والصندوق');
-  const sig2 = cfg.sig2 || (isEn ? 'Audited By (Internal Accountant)' : 'تدقيق ومراجعة / المحاسب');
-  const sig3 = cfg.sig3 || (isEn ? 'Approved By (Financial Manager)' : 'اعتماد / المدير المالي');
-  const sigSub = isEn ? 'Name, Signature & Date' : 'الاسم، التوقيع والتاريخ';
-  const sealTitle = isEn ? 'HELIOPOLIS ELECTRICITY' : 'شركة هليوبولس للكهرباء و التجارة و المقاولات ذ.م.م.';
-  const sealSub = isEn ? 'OFFICIAL COMPANY SEAL' : 'خاتم الاعتماد الرسمي';
-
-  return `
-    ${hasTafqeet ? `
-      <div class="dispatch-tafqeet-strip">
-        <span class="dispatch-tafqeet-lbl">${escapeHtml(tafqeetLbl)}</span>
-        <span class="dispatch-tafqeet-val">${escapeHtml(tafqeetWords)}</span>
-      </div>
-    ` : ''}
-    <div class="dispatch-corporate-signoff">
-      <div class="dispatch-signoff-grid">
-        <div class="dispatch-sign-box">
-          <div class="dispatch-sign-title">${escapeHtml(sig1)}</div>
-          <div>
-            <div class="dispatch-sign-line"></div>
-            <div class="dispatch-sign-sub">${escapeHtml(sigSub)}</div>
-          </div>
-        </div>
-        <div class="dispatch-sign-box">
-          <div class="dispatch-sign-title">${escapeHtml(sig2)}</div>
-          <div>
-            <div class="dispatch-sign-line"></div>
-            <div class="dispatch-sign-sub">${escapeHtml(sigSub)}</div>
-          </div>
-        </div>
-        <div class="dispatch-sign-box">
-          <div class="dispatch-sign-title">${escapeHtml(sig3)}</div>
-          <div>
-            <div class="dispatch-sign-line"></div>
-            <div class="dispatch-sign-sub">${escapeHtml(sigSub)}</div>
-          </div>
-        </div>
-        <div class="dispatch-seal-box">
-          <div style="font-size: 6.5pt; line-height: 1.25; text-align: center; margin-bottom: 6px;">${escapeHtml(sealTitle)}</div>
-          <div style="border-top: 1px dashed #94a3b8; width: 85%; padding-top: 4px; text-align: center;">${escapeHtml(sealSub)}</div>
-        </div>
-      </div>
-    </div>
-  `;
-}
-
-function formatSettlementStatusForPrint(cash, invoice, returnedCash, isEn) {
-  const curr = isEn ? 'QAR' : 'ر.ق';
-  const lrm = isEn ? '' : '\u200E';
-  const totalOutC = toCents(invoice) + toCents(returnedCash || 0);
-  const cashC = toCents(cash);
-  const diffC = cashC - totalOutC;
-  const diff = fromCents(diffC);
-
-  if (cashC === 0 && totalOutC === 0) {
-    return { text: isEn ? 'No Activity' : 'لا توجد حركة', cls: 'corp-text-muted' };
-  }
-  if (diffC === 0) {
-    return { text: isEn ? 'Settled ✓' : 'خالص ومصفى ✓', cls: 'corp-text-green' };
-  }
-  if (diffC > 0) {
-    return {
-      text: isEn ? `Owes: +${formatNumber(diff)} ${curr}` : `بذمته: ${lrm}+${formatNumber(diff)} ${curr}`,
-      cls: 'corp-text-amber'
-    };
-  }
-  return {
-    text: isEn ? `Credit: -${formatNumber(Math.abs(diff))} ${curr}` : `له فرق: ${lrm}-${formatNumber(Math.abs(diff))} ${curr}`,
-    cls: 'corp-text-blue'
-  };
-}
-
-function buildCorporatePrintDocumentHtml(reportType, lang = 'ar', options = {}) {
-  const isEn = lang === 'en';
-  const dir = isEn ? 'ltr' : 'rtl';
-  const curr = isEn ? 'QAR' : 'ر.ق';
-  const numAlign = 'right';
-  const txtAlign = isEn ? 'left' : 'right';
-  const meta = getTabReportMeta(reportType, isEn);
-
-  // --------------------------------------------------------------------------
-  // 1. TAB 1: DAILY DISTRIBUTION & INVOICES STATEMENT
-  // --------------------------------------------------------------------------
-  if (reportType === 'daily') {
-    const totals = getDayTotals(state.selectedDate);
-    const activeOnly = (options.dailyScope || 'active') !== 'all';
-    const q = (state.dailySearch || '').trim().toLowerCase();
-
-    const rows = [];
-    (state.data.people || []).forEach(person => {
-      const entry = getPersonEntry(state.selectedDate, person.id);
-      const hasToday = entry.cash > 0 || entry.invoice > 0 || entry.returnedCash > 0 || (entry.note && entry.note.trim() !== '');
-
-      if (activeOnly) {
-        if (!hasToday) return;
-      } else {
-        if (person.archived && !hasToday) return;
-        if (state.dailyFilter === 'driver' && person.role !== 'driver') return;
-        if (state.dailyFilter === 'staff' && person.role !== 'staff') return;
-        if (state.dailyFilter === 'active_today' && !hasToday) return;
-        if (state.dailyFilter === 'unsettled_month') {
-          const mtCheck = getPersonMonthTotals(person.id, state.year, state.month);
-          if (mtCheck.diff <= 0.001) return;
-        }
-        if (q) {
-          const dispAr = getPersonDisplayName(person);
-          const dispEn = getPersonEnglishName(person);
-          if (!matchArabicSearch(dispAr, q) && !dispEn.toLowerCase().includes(q) && !matchArabicSearch(person.meta || '', q) && !String(person.num).includes(q)) {
-            return;
-          }
-        }
-      }
-
-      const mt = getPersonMonthTotals(person.id, state.year, state.month);
-      rows.push({ person, entry, mt });
-    });
-
-    let sumCashC = 0;
-    let sumInvC = 0;
-    let sumRetC = 0;
-    rows.forEach(r => {
-      sumCashC += toCents(r.entry.cash);
-      sumInvC += toCents(r.entry.invoice);
-      sumRetC += toCents(r.entry.returnedCash || 0);
-    });
-
-    const includeExtraRow = totals.extraAmount > 0 || (totals.extraNote && totals.extraNote.trim() !== '');
-    if (includeExtraRow && activeOnly) {
-      sumCashC += toCents(totals.extraAmount);
-    }
-
-    const lrm = isEn ? '' : '\u200E';
-    const remValText = Math.abs(totals.remaining) < 0.001 && (totals.received > 0 || totals.totalOut > 0)
-      ? (isEn ? '0.00 QAR (Matched ✓)' : '0 ✓ مطابق')
-      : `${lrm}${totals.remaining > 0 ? '+' : '-'}${formatNumber(Math.abs(totals.remaining))} ${curr}`;
-    const remColor = Math.abs(totals.remaining) < 0.001 ? 'corp-text-green' : (totals.remaining < 0 ? 'corp-text-red' : 'corp-text-amber');
-
-    const headerHtml = buildCorporateHeaderHtml({
-      isEn,
-      docTitle: meta.title,
-      voucherNo: meta.voucherNo,
-      periodText: meta.periodText,
-      kpis: [
-        { label: isEn ? 'Cash Received Today' : 'العهدة المستلمة اليوم', value: `${formatNumber(totals.received)} ${curr}`, colorClass: 'corp-text-green' },
-        { label: isEn ? 'Total Disbursed & Extras' : 'إجمالي الموزع والمنصرف', value: `${formatNumber(totals.totalOut)} ${curr}`, colorClass: 'corp-text-blue' },
-        { label: isEn ? 'Daily Reconciliation' : 'المتبقي / الفرق (المطابقة)', value: remValText, colorClass: remColor },
-        { label: isEn ? 'Invoices Submitted Today' : 'الفواتير المقدمة اليوم', value: `${formatNumber(totals.invoices)} ${curr}`, colorClass: 'corp-text-purple' }
-      ]
-    });
-
-    let bodyRowsHtml = '';
-    if (rows.length === 0 && !includeExtraRow) {
-      bodyRowsHtml = `
-        <tr>
-          <td colspan="8" style="text-align: center; padding: 20px;" class="corp-text-muted">
-            ${isEn ? `No cash distributions or invoices recorded for ${state.selectedDate}.` : `لا توجد حركات مسجلة في تاريخ ${state.selectedDate}.`}
-          </td>
-        </tr>
-      `;
-    } else {
-      rows.forEach((r, idx) => {
-        const p = r.person;
-        const e = r.entry;
-        const pName = getPersonPrintDisplayName(p, isEn);
-        const roleStr = p.role === 'staff' ? (isEn ? 'Staff' : 'ستاف') : (isEn ? 'Driver' : 'سائق');
-        const metaStr = p.meta ? (isEn ? translateFinancialTextToEnglish(p.meta) : p.meta) : '';
-        const roleMeta = metaStr && metaStr !== '-' ? `${roleStr} (${metaStr})` : roleStr;
-        const noteStr = e.note ? (isEn ? translateFinancialTextToEnglish(e.note) : e.note) : '-';
-        const st = formatSettlementStatusForPrint(r.mt.cash, r.mt.invoice, r.mt.returnedCash, isEn);
-
-        bodyRowsHtml += `
-          <tr>
-            <td style="text-align: center; font-weight: 700;">${idx + 1}</td>
-            <td style="text-align: ${txtAlign}; font-weight: 700;">${escapeHtml(pName)} <small class="corp-text-muted">(#${p.num})</small></td>
-            <td style="text-align: center; font-size: 8pt;">${escapeHtml(roleMeta)}</td>
-            <td class="corp-num ${e.cash > 0 ? 'corp-text-green' : 'corp-text-muted'}" style="text-align: ${numAlign};">${e.cash > 0 ? `${formatNumber(e.cash)} ${curr}` : '-'}</td>
-            <td class="corp-num ${e.invoice > 0 ? 'corp-text-purple' : 'corp-text-muted'}" style="text-align: ${numAlign};">${e.invoice > 0 ? `${formatNumber(e.invoice)} ${curr}` : '-'}</td>
-            <td class="corp-num ${e.returnedCash > 0 ? 'corp-text-blue' : 'corp-text-muted'}" style="text-align: ${numAlign};">${e.returnedCash > 0 ? `${formatNumber(e.returnedCash)} ${curr}` : '-'}</td>
-            <td style="text-align: ${txtAlign};">${escapeHtml(noteStr)}</td>
-            <td style="text-align: center; font-size: 7.8pt;" class="${st.cls}">${escapeHtml(st.text)}</td>
-          </tr>
-        `;
-      });
-
-      if (includeExtraRow) {
-        const exNote = totals.extraNote ? (isEn ? translateFinancialTextToEnglish(totals.extraNote) : totals.extraNote) : '-';
-        const exTag = totals.excludeFromCompany
-          ? (isEn ? 'Excluded (Side Expense)' : 'مستبعد من الشركة')
-          : (isEn ? 'General Petty Expense' : 'مصروف نثريات عام');
-        bodyRowsHtml += `
-          <tr style="background: #fffbeb !important;">
-            <td style="text-align: center; font-weight: 700;">+</td>
-            <td style="text-align: ${txtAlign}; font-weight: 800;">${isEn ? 'External / General Petty Expense' : 'نثريات / مصروف عام خارجي'}</td>
-            <td style="text-align: center; font-size: 8pt;">${escapeHtml(exTag)}</td>
-            <td class="corp-num corp-text-amber" style="text-align: ${numAlign};">${formatNumber(totals.extraAmount)} ${curr}</td>
-            <td style="text-align: ${numAlign};">-</td>
-            <td style="text-align: ${numAlign};">-</td>
-            <td style="text-align: ${txtAlign};">${escapeHtml(exNote)}</td>
-            <td style="text-align: center;">-</td>
-          </tr>
-        `;
-      }
-    }
-
-    const netRemFormatted = totals.netRemainingWithReturned < 0
-      ? `${lrm}-${formatNumber(Math.abs(totals.netRemainingWithReturned))}`
-      : `${totals.netRemainingWithReturned > 0 ? lrm + '+' : ''}${formatNumber(totals.netRemainingWithReturned)}`;
-    const returnedSubCallout = totals.returnedCashTotal > 0
-      ? `<div class="corp-summary-callout">
-           ${isEn
-             ? `Note: Returned Cash in Hand recorded in table = +${formatNumber(totals.returnedCashTotal)} QAR • Net Balance if added to Received = ${netRemFormatted} QAR.`
-             : `ملاحظة مطابقة: مسجل في «كاش مرتجع باليد» بالجدول ${lrm}+${formatNumber(totals.returnedCashTotal)} ر.ق • الصافي في حال إضافته للمستلم = ${netRemFormatted} ر.ق.`}
-         </div>`
-      : '';
-
-    const footerHtml = buildCorporateFooterHtml({
-      isEn,
-      tafqeetLabel: isEn ? 'Total Disbursed Today in Words:' : 'إجمالي المنصرف اليومي كتابة بالحروف:',
-      tafqeetAmount: fromCents(sumCashC)
-    });
-
-    return `
-      <div class="corp-print-sheet" dir="${dir}">
-        ${headerHtml}
-        <table class="corp-print-table">
-          <thead>
-            <tr>
-              <th style="width: 4%; text-align: center;">${isEn ? '#' : 'م'}</th>
-              <th style="width: 20%; text-align: ${txtAlign};">${isEn ? 'Recipient Name' : 'اسم السائق / الموظف'}</th>
-              <th style="width: 13%; text-align: center;">${isEn ? 'Role / Vehicle' : 'الفئة / المركبة'}</th>
-              <th style="width: 12%; text-align: ${numAlign};">${isEn ? 'Cash Issued' : 'النقدية المستلمة'}</th>
-              <th style="width: 12%; text-align: ${numAlign};">${isEn ? 'Invoices' : 'الفواتير المقدمة'}</th>
-              <th style="width: 11%; text-align: ${numAlign};">${isEn ? 'Returned Cash' : 'كاش مرتجع'}</th>
-              <th style="width: 16%; text-align: ${txtAlign};">${isEn ? 'Description / Notes' : 'البيان والملاحظات'}</th>
-              <th style="width: 12%; text-align: center;">${isEn ? 'Month Balance' : 'موقف الشهر'}</th>
-            </tr>
-          </thead>
-          <tbody>${bodyRowsHtml}</tbody>
-          <tfoot>
-            <tr>
-              <td colspan="3" style="text-align: ${txtAlign};">${isEn ? `TOTAL FOR THE DAY (${rows.length} Entries)` : `المجموع الكلي لليوم (${rows.length} سطر)`}</td>
-              <td class="corp-num corp-text-green" style="text-align: ${numAlign};">${formatNumber(fromCents(sumCashC))} ${curr}</td>
-              <td class="corp-num corp-text-purple" style="text-align: ${numAlign};">${formatNumber(fromCents(sumInvC))} ${curr}</td>
-              <td class="corp-num corp-text-blue" style="text-align: ${numAlign};">${formatNumber(fromCents(sumRetC))} ${curr}</td>
-              <td colspan="2" style="text-align: center; font-size: 8pt;">
-                ${isEn ? `Drivers: ${formatNumber(totals.driversDistributed)} | Staff: ${formatNumber(totals.staffDistributed)}` : `سائقين: ${formatNumber(totals.driversDistributed)} | ستاف: ${formatNumber(totals.staffDistributed)}`}
-              </td>
-            </tr>
-          </tfoot>
-        </table>
-        ${returnedSubCallout}
-        ${footerHtml}
-      </div>
-    `;
-  }
-
-  // --------------------------------------------------------------------------
-  // 2. TAB 2: MONTHLY CONSOLIDATED MATRIX STATEMENT
-  // --------------------------------------------------------------------------
-  if (reportType === 'monthly') {
-    const daysCount = getDaysInMonth(state.year, state.month);
-    const viewMode = state.monthlyViewMode || 'cash';
-    const q = (state.monthlySearch || '').trim().toLowerCase();
-
-    const shortEnDays = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-    const shortArDays = ['أحد', 'اثن', 'ثلا', 'أرب', 'خمي', 'جمع', 'سبت'];
-    const activeDays = [];
-
-    let monthRecC = 0;
-    let monthDistC = 0;
-    let monthExtraC = 0;
-    let monthInvC = 0;
-
-    for (let d = 1; d <= daysCount; d++) {
-      const dow = getDayOfWeekIndex(state.year, state.month, d);
-      const isFri = dow === 5;
-      const dateKey = formatDateKey(state.year, state.month, d);
-      const dt = getDayTotals(dateKey);
-      monthRecC += toCents(dt.received);
-      monthDistC += toCents(dt.distributed);
-      monthExtraC += toCents(dt.extraAmount);
-      monthInvC += toCents(dt.invoices);
-
-      if (state.hideFridaysInMonthly && isFri) continue;
-      activeDays.push({
-        d,
-        isFri,
-        shortDay: isEn ? shortEnDays[dow] : shortArDays[dow],
-        dateKey,
-        dt
-      });
-    }
-
-    const monthRec = fromCents(monthRecC);
-    const monthDist = fromCents(monthDistC);
-    const monthInv = fromCents(monthInvC);
-    const monthDiff = fromCents(monthRecC - (monthDistC + monthExtraC));
-    const monthRowDiff = fromCents(monthRecC - monthDistC);
-
-    const modeTitle = viewMode === 'invoices'
-      ? (isEn ? 'Invoices Mode' : 'عرض الفواتير')
-      : viewMode === 'both'
-        ? (isEn ? 'Cash + Invoices Mode' : 'النقدية + الفواتير')
-        : (isEn ? 'Cash Disbursed Mode' : 'عرض النقدية المستلمة');
-
-    const headerHtml = buildCorporateHeaderHtml({
-      isEn,
-      docTitle: `${meta.title} (${modeTitle.toUpperCase()})`,
-      voucherNo: meta.voucherNo,
-      periodText: meta.periodText,
-      kpis: [
-        { label: isEn ? 'Month Total Received' : 'إجمالي المستلم بالشهر', value: `${formatNumber(monthRec)} ${curr}`, colorClass: 'corp-text-green' },
-        { label: isEn ? 'Month Total Distributed' : 'إجمالي الموزع بالشهر', value: `${formatNumber(monthDist)} ${curr}`, colorClass: 'corp-text-blue' },
-        { label: isEn ? 'Month Net Variance' : 'الفرق / المتبقي بالشهر', value: Math.abs(monthDiff) < 0.001 && monthRec > 0 ? (isEn ? '0 (Matched ✓)' : '0 ✓ مطابق') : `${monthDiff > 0 ? '+' : ''}${formatNumber(monthDiff)} ${curr}`, colorClass: Math.abs(monthDiff) < 0.001 ? 'corp-text-green' : (monthDiff < 0 ? 'corp-text-red' : 'corp-text-amber') },
-        { label: isEn ? 'Month Total Invoices' : 'إجمالي فواتير الشهر', value: `${formatNumber(monthInv)} ${curr}`, colorClass: 'corp-text-purple' }
-      ]
-    });
-
-    const peopleSource = q ? (state.data.people || []) : getReportablePeople(state.year);
-    const peopleRows = [];
-    peopleSource.forEach(person => {
-      const dispAr = getPersonDisplayName(person);
-      const dispEn = getPersonEnglishName(person);
-      if (q && !matchArabicSearch(dispAr, q) && !dispEn.toLowerCase().includes(q) && !matchArabicSearch(person.meta || '', q) && !String(person.num).includes(q)) {
-        return;
-      }
-      const pmt = getPersonMonthTotals(person.id, state.year, state.month);
-      if (state.showOnlyActiveInMonthly && pmt.cash === 0 && pmt.invoice === 0) return;
-      peopleRows.push({ person, pmt });
-    });
-
-    let matrixHtml = `
-      <table class="corp-print-matrix-table">
-        <colgroup>
-          <col style="width: 11.5%;">
-          <col style="width: 3.5%;">
-          ${activeDays.map(() => `<col style="width: ${(74 / Math.max(activeDays.length, 1)).toFixed(2)}%;">`).join('')}
-          <col style="width: 5.5%;">
-          <col style="width: 5.5%;">
-        </colgroup>
-        <thead>
-          <tr>
-            <th class="col-matrix-name">${isEn ? '# / Name' : '# / الاسم'}</th>
-            <th>${isEn ? 'Role' : 'الفئة'}</th>
-            ${activeDays.map(day => `<th><div>${day.d}</div><div style="font-size: 5.5pt; font-weight: 600; color: #475569;">${day.shortDay}</div></th>`).join('')}
-            <th>${isEn ? 'Cash Tot' : 'نقدية'}</th>
-            <th>${isEn ? 'Inv Tot' : 'فواتير'}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr class="corp-matrix-rec-row">
-            <td class="col-matrix-name">${isEn ? 'Daily Received' : 'المستلم اليومي'}</td>
-            <td>${isEn ? 'In' : 'وارد'}</td>
-            ${activeDays.map(day => `<td>${day.dt.received > 0 ? formatNumber(day.dt.received) : '-'}</td>`).join('')}
-            <td>${formatNumber(monthRec)}</td>
-            <td>-</td>
-          </tr>
-          <tr class="corp-matrix-dist-row">
-            <td class="col-matrix-name">${isEn ? 'Daily Disbursed' : 'الموزع اليومي'}</td>
-            <td>${isEn ? 'Out' : 'منصرف'}</td>
-            ${activeDays.map(day => `<td>${day.dt.distributed > 0 ? formatNumber(day.dt.distributed) : '-'}</td>`).join('')}
-            <td>${formatNumber(monthDist)}</td>
-            <td>${formatNumber(monthInv)}</td>
-          </tr>
-          <tr class="corp-matrix-diff-row">
-            <td class="col-matrix-name">${isEn ? 'Daily Variance' : 'الفرق اليومي'}</td>
-            <td>${isEn ? 'Net' : 'فرق'}</td>
-            ${activeDays.map(day => {
-              const hasAct = day.dt.received > 0 || day.dt.totalOut > 0;
-              if (!hasAct) return '<td>-</td>';
-              if (Math.abs(day.dt.remaining) < 0.001) return '<td class="corp-text-green">0✓</td>';
-              if (day.dt.remaining < 0) return `<td class="corp-text-red">${formatNumber(day.dt.remaining)}</td>`;
-              return `<td class="corp-text-amber">+${formatNumber(day.dt.remaining)}</td>`;
-            }).join('')}
-            <td class="${Math.abs(monthRowDiff) < 0.001 ? 'corp-text-green' : (monthRowDiff < 0 ? 'corp-text-red' : 'corp-text-amber')}">${Math.abs(monthRowDiff) < 0.001 ? '0✓' : (monthRowDiff > 0 ? '+' : '') + formatNumber(monthRowDiff)}</td>
-            <td>-</td>
-          </tr>
-          ${peopleRows.map(({ person, pmt }) => {
-            const pName = getPersonPrintDisplayName(person, isEn);
-            const rShort = person.role === 'staff' ? (isEn ? 'Stf' : 'ستاف') : (isEn ? 'Drv' : 'سائق');
-            const cells = activeDays.map(day => {
-              const e = getPersonEntry(day.dateKey, person.id);
-              if (viewMode === 'cash') return `<td>${e.cash > 0 ? formatNumber(e.cash) : '-'}</td>`;
-              if (viewMode === 'invoices') return `<td>${e.invoice > 0 ? formatNumber(e.invoice) : '-'}</td>`;
-              if (e.cash > 0 && e.invoice > 0) return `<td>${formatNumber(e.cash)}/${formatNumber(e.invoice)}</td>`;
-              if (e.cash > 0) return `<td>${formatNumber(e.cash)}</td>`;
-              if (e.invoice > 0) return `<td class="corp-text-purple">${isEn ? 'I:' : 'ف:'}${formatNumber(e.invoice)}</td>`;
-              return '<td>-</td>';
-            }).join('');
-            return `
-              <tr>
-                <td class="col-matrix-name">${person.num}. ${escapeHtml(pName)}</td>
-                <td>${rShort}</td>
-                ${cells}
-                <td class="corp-text-green">${pmt.cash > 0 ? formatNumber(pmt.cash) : '0'}</td>
-                <td class="corp-text-purple">${pmt.invoice > 0 ? formatNumber(pmt.invoice) : '0'}</td>
-              </tr>
-            `;
-          }).join('')}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td class="col-matrix-name">${isEn ? `GRAND TOTAL (${peopleRows.length})` : `الإجمالي العام (${peopleRows.length})`}</td>
-            <td>${isEn ? 'All' : 'الكل'}</td>
-            ${activeDays.map(day => {
-              const val = viewMode === 'invoices' ? day.dt.invoices : day.dt.distributed;
-              return `<td>${val > 0 ? formatNumber(val) : '-'}</td>`;
-            }).join('')}
-            <td class="corp-text-green">${formatNumber(monthDist)}</td>
-            <td class="corp-text-purple">${formatNumber(monthInv)}</td>
-          </tr>
-        </tfoot>
-      </table>
-    `;
-
-    const footerHtml = buildCorporateFooterHtml({
-      isEn,
-      tafqeetLabel: isEn ? 'Month Total Disbursed in Words:' : 'إجمالي الموزع الشهري كتابة بالحروف:',
-      tafqeetAmount: viewMode === 'invoices' ? monthInv : monthDist
-    });
-
-    return `<div class="corp-print-sheet" dir="${dir}">${headerHtml}${matrixHtml}${footerHtml}</div>`;
-  }
-
-  // --------------------------------------------------------------------------
-  // 4. TAB 4: INDIVIDUAL PERSON ACCOUNT LEDGER
-  // --------------------------------------------------------------------------
-  if (reportType === 'person') {
-    const person = state.data.people.find(p => p.id === state.selectedPersonId) || state.data.people[0];
-    if (!person) {
-      return `<div class="corp-print-sheet" dir="${dir}"><p>${isEn ? 'No person selected.' : 'لم يتم اختيار شخص.'}</p></div>`;
-    }
-
-    const pName = getPersonPrintDisplayName(person, isEn);
-    const roleStr = person.role === 'staff' ? (isEn ? 'Staff' : 'موظف ستاف') : (isEn ? 'Driver' : 'سائق');
-    const metaStr = person.meta ? (isEn ? translateFinancialTextToEnglish(person.meta) : person.meta) : (isEn ? 'Not Specified' : 'غير محدد');
-
-    const isYearScope = state.personSelectedMonth === 'all';
-    let startMonth = state.month;
-    let endMonth = state.month;
-    if (isYearScope) {
-      startMonth = 1;
-      endMonth = 12;
-    } else if (state.personSelectedMonth !== 'current' && state.personSelectedMonth) {
-      const pm = parseInt(state.personSelectedMonth, 10);
-      if (!isNaN(pm) && pm >= 1 && pm <= 12) {
-        startMonth = pm;
-        endMonth = pm;
-      }
-    }
-
-    const customStart = (state.personCustomStartDate && /^\d{4}-\d{2}-\d{2}$/.test(state.personCustomStartDate))
-      ? state.personCustomStartDate
-      : '';
-    const defaultStartDateKey = formatDateKey(state.year, startMonth, 1);
-    const effectiveStartDateKey = customStart || defaultStartDateKey;
-    const rawOpeningBal = getPersonBalanceBeforeDate(person.id, effectiveStartDateKey);
-    const openingBal = (state.personIncludeOpening !== false) ? rawOpeningBal : 0;
-    const hasOpening = Math.abs(openingBal) > 0.001;
-
-    const periodDesc = customStart
-      ? (isEn ? `From ${customStart} (${state.year})` : `من تاريخ ${customStart} (${state.year})`)
-      : isYearScope
-        ? (isEn ? `Full Year ${state.year}` : `سنة ${state.year} كاملة`)
-        : (isEn ? `${ENGLISH_MONTHS[startMonth]} ${state.year}` : `شهر ${ARABIC_MONTHS[startMonth]} ${state.year}`);
-
-    const rows = [];
-    const loopStartMonth = customStart ? Math.min(startMonth, parseDateParts(customStart).m) : startMonth;
-    for (let m = loopStartMonth; m <= endMonth; m++) {
-      const daysCount = getDaysInMonth(state.year, m);
-      for (let d = 1; d <= daysCount; d++) {
-        const dateKey = formatDateKey(state.year, m, d);
-        if (customStart && dateKey < customStart) continue;
-        if (!customStart && m < startMonth) continue;
-        const entry = getPersonEntry(dateKey, person.id);
-        if (entry.cash > 0 || entry.invoice > 0 || entry.returnedCash > 0 || (entry.note && entry.note.trim() !== '')) {
-          rows.push({
-            dateKey,
-            d,
-            m,
-            y: state.year,
-            dayName: isEn ? getEnglishDayName(state.year, m, d) : getArabicDayName(state.year, m, d),
-            cash: entry.cash,
-            invoice: entry.invoice,
-            returnedCash: entry.returnedCash || 0,
-            note: entry.note || ''
-          });
-        }
-      }
-    }
-
-    let totalCashC = 0;
-    let totalInvC = 0;
-    let totalRetC = 0;
-    let runningC = toCents(openingBal);
-
-    let ledgerRowsHtml = '';
-    if (hasOpening) {
-      const lrmOp = isEn ? '' : '\u200E';
-      const opTxt = openingBal > 0
-        ? (isEn ? `+${formatNumber(openingBal)} QAR (Brought Forward Custody)` : `${lrmOp}+${formatNumber(openingBal)} ر.ق (متبقي بذمته مرحل)`)
-        : (isEn ? `-${formatNumber(Math.abs(openingBal))} QAR (Brought Forward Credit)` : `${lrmOp}-${formatNumber(Math.abs(openingBal))} ر.ق (له فرق مرحل)`);
-      ledgerRowsHtml += `
-        <tr style="background: #f8fafc !important; font-weight: 700;">
-          <td style="text-align: center;">-</td>
-          <td style="text-align: center; white-space: nowrap;">${escapeHtml(effectiveStartDateKey)}</td>
-          <td style="text-align: center;">-</td>
-          <td colspan="4" style="text-align: ${txtAlign};" class="corp-text-muted">${isEn ? 'Prior Opening Balance Brought Forward' : 'رصيد سابق مرحّل من الفترات السابقة'}</td>
-          <td class="${openingBal > 0 ? 'corp-text-amber' : 'corp-text-blue'}" style="text-align: ${numAlign}; font-variant-numeric: tabular-nums;">${escapeHtml(opTxt)}</td>
-        </tr>
-      `;
-    }
-
-    if (rows.length === 0 && !hasOpening) {
-      ledgerRowsHtml = `
-        <tr>
-          <td colspan="8" style="text-align: center; padding: 20px;" class="corp-text-muted">
-            ${isEn ? `No transactions recorded for ${escapeHtml(pName)} during ${escapeHtml(periodDesc)}.` : `لا توجد حركات مسجلة لـ ${escapeHtml(pName)} خلال ${escapeHtml(periodDesc)}.`}
-          </td>
-        </tr>
-      `;
-    } else {
-      const computedRows = rows.map(r => {
-        const cC = toCents(r.cash);
-        const iC = toCents(r.invoice);
-        const retC = toCents(r.returnedCash);
-        totalCashC += cC;
-        totalInvC += iC;
-        totalRetC += retC;
-        runningC += (cC - (iC + retC));
-
-        const runVal = fromCents(runningC);
-        let balTxt = isEn ? '0.00 QAR (Settled ✓)' : '0.00 ر.ق (مصفى ✓)';
-        let balCls = 'corp-text-green';
-        const lrm = isEn ? '' : '\u200E';
-        if (runningC > 0) {
-          balTxt = isEn ? `+${formatNumber(runVal)} QAR (In Custody)` : `${lrm}+${formatNumber(runVal)} ر.ق (بعهدته)`;
-          balCls = 'corp-text-amber';
-        } else if (runningC < 0) {
-          balTxt = isEn ? `-${formatNumber(Math.abs(runVal))} QAR (Credit Due)` : `${lrm}-${formatNumber(Math.abs(runVal))} ر.ق (له فرق)`;
-          balCls = 'corp-text-blue';
-        }
-
-        const dateFmt = isEn
-          ? `${r.d} ${ENGLISH_MONTHS[r.m]} ${r.y}`
-          : `${r.d} ${ARABIC_MONTHS[r.m]} ${r.y}`;
-        const noteFmt = r.note ? (isEn ? translateFinancialTextToEnglish(r.note) : r.note) : '-';
-        return { r, dateFmt, noteFmt, balTxt, balCls };
-      });
-
-      const orderedRows = options.sortOrder === 'desc' ? [...computedRows].reverse() : computedRows;
-      orderedRows.forEach(({ r, dateFmt, noteFmt, balTxt, balCls }, idx) => {
-        ledgerRowsHtml += `
-          <tr>
-            <td style="text-align: center; font-weight: 700;">${idx + 1}</td>
-            <td style="text-align: center; font-weight: 700; white-space: nowrap;">${escapeHtml(dateFmt)}</td>
-            <td style="text-align: center; white-space: nowrap;">${escapeHtml(r.dayName)}</td>
-            <td class="corp-num ${r.cash > 0 ? 'corp-text-green' : 'corp-text-muted'}" style="text-align: ${numAlign};">${r.cash > 0 ? `${formatNumber(r.cash)} ${curr}` : '-'}</td>
-            <td class="corp-num ${r.invoice > 0 ? 'corp-text-purple' : 'corp-text-muted'}" style="text-align: ${numAlign};">${r.invoice > 0 ? `${formatNumber(r.invoice)} ${curr}` : '-'}</td>
-            <td class="corp-num ${r.returnedCash > 0 ? 'corp-text-blue' : 'corp-text-muted'}" style="text-align: ${numAlign};">${r.returnedCash > 0 ? `${formatNumber(r.returnedCash)} ${curr}` : '-'}</td>
-            <td style="text-align: ${txtAlign};">${escapeHtml(noteFmt)}</td>
-            <td class="${balCls}" style="text-align: ${numAlign}; font-variant-numeric: tabular-nums;">${escapeHtml(balTxt)}</td>
-          </tr>
-        `;
-      });
-    }
-
-    const totalCash = fromCents(totalCashC);
-    const totalAccountableCash = fromCents(totalCashC + toCents(openingBal));
-    const totalInv = fromCents(totalInvC);
-    const totalRet = fromCents(totalRetC);
-    const netDiff = fromCents(runningC);
-    const netPeriodOnly = fromCents(totalCashC - (totalInvC + totalRetC));
-
-    const netStatusLabel = Math.abs(netDiff) < 0.001
-      ? (isEn ? '0.00 QAR (Fully Settled ✓)' : '0.00 ر.ق (خالص ومصفى بالكامل ✓)')
-      : netDiff > 0
-        ? (isEn ? `+${formatNumber(netDiff)} QAR (Pending in Custody)` : `+${formatNumber(netDiff)} ر.ق (متبقي بذمته)`)
-        : (isEn ? `-${formatNumber(Math.abs(netDiff))} QAR (Credit Due to Him)` : `-${formatNumber(Math.abs(netDiff))} ر.ق (له فرق مستحق)`);
-
-    const headerHtml = buildCorporateHeaderHtml({
-      isEn,
-      docTitle: meta.title,
-      voucherNo: meta.voucherNo,
-      periodText: `${periodDesc} | ${roleStr} (${metaStr})`,
-      kpis: [
-        { label: hasOpening ? (isEn ? 'Total Cash (Incl. Opening)' : 'إجمالي النقدية (شامل المرحل)') : (isEn ? 'Total Cash Received' : 'إجمالي النقدية المسلمة'), value: `${formatNumber(totalAccountableCash)} ${curr}`, colorClass: 'corp-text-green' },
-        { label: isEn ? 'Total Approved Invoices' : 'إجمالي الفواتير المقدمة', value: `${formatNumber(totalInv)} ${curr}`, colorClass: 'corp-text-purple' },
-        { label: isEn ? 'Total Returned Cash' : 'إجمالي الكاش المرتجع', value: `${formatNumber(totalRet)} ${curr}`, colorClass: 'corp-text-blue' },
-        { label: isEn ? 'Closing Net Balance' : 'صافي الرصيد النهائي', value: netStatusLabel, colorClass: Math.abs(netDiff) < 0.001 ? 'corp-text-green' : (netDiff > 0 ? 'corp-text-amber' : 'corp-text-blue') }
-      ]
-    });
-
-    const tfootHtml = hasOpening
-      ? `
-        <tr>
-          <td colspan="3" style="text-align: ${txtAlign};">${isEn ? 'Current Period Movements Subtotal' : 'مجموع حركات الفترة الحالية فقط'}</td>
-          <td class="corp-num" style="text-align: ${numAlign};">${formatNumber(totalCash)} ${curr}</td>
-          <td class="corp-num" style="text-align: ${numAlign};">${formatNumber(totalInv)} ${curr}</td>
-          <td class="corp-num" style="text-align: ${numAlign};">${formatNumber(totalRet)} ${curr}</td>
-          <td colspan="2" style="text-align: ${numAlign};">${isEn ? `Period Net: ${formatNumber(netPeriodOnly)} QAR` : `صافي حركات الفترة: ${formatNumber(netPeriodOnly)} ر.ق`}</td>
-        </tr>
-        <tr>
-          <td colspan="3" style="text-align: ${txtAlign};">${isEn ? `GRAND TOTAL (Incl. Opening ${openingBal > 0 ? '+' : ''}${formatNumber(openingBal)} QAR)` : `الإجمالي الشامل (مع رصيد سابق ${openingBal > 0 ? '+' : ''}${formatNumber(openingBal)} ر.ق)`}</td>
-          <td class="corp-num corp-text-green" style="text-align: ${numAlign};">${formatNumber(totalAccountableCash)} ${curr}</td>
-          <td class="corp-num corp-text-purple" style="text-align: ${numAlign};">${formatNumber(totalInv)} ${curr}</td>
-          <td class="corp-num corp-text-blue" style="text-align: ${numAlign};">${formatNumber(totalRet)} ${curr}</td>
-          <td colspan="2" style="text-align: ${numAlign};">${escapeHtml(netStatusLabel)}</td>
-        </tr>
-      `
-      : `
-        <tr>
-          <td colspan="3" style="text-align: ${txtAlign};">${isEn ? `PERIOD GRAND TOTAL (${rows.length} Entries)` : `التوتال الكلي للفترة (${rows.length} حركة)`}</td>
-          <td class="corp-num corp-text-green" style="text-align: ${numAlign};">${formatNumber(totalCash)} ${curr}</td>
-          <td class="corp-num corp-text-purple" style="text-align: ${numAlign};">${formatNumber(totalInv)} ${curr}</td>
-          <td class="corp-num corp-text-blue" style="text-align: ${numAlign};">${formatNumber(totalRet)} ${curr}</td>
-          <td colspan="2" style="text-align: ${numAlign};">${escapeHtml(netStatusLabel)}</td>
-        </tr>
-      `;
-
-    const footerHtml = buildCorporateFooterHtml({
-      isEn,
-      tafqeetLabel: Math.abs(netDiff) > 0.001
-        ? (isEn ? 'Closing Net Balance in Words:' : 'صافي الرصيد النهائي كتابة بالحروف:')
-        : (isEn ? 'Total Settled Invoices in Words:' : 'إجمالي الفواتير المسواة كتابة بالحروف:'),
-      tafqeetAmount: Math.abs(netDiff) > 0.001 ? Math.abs(netDiff) : totalInv,
-      sig1: isEn ? `Account Holder Signature (${pName})` : `توقيع صاحب الحساب (${pName})`,
-      sig2: isEn ? 'Petty Cash Custodian' : 'مسؤول العهدة والصندوق',
-      sig3: isEn ? 'Accountant / Management Approval' : 'اعتماد المحاسب / الإدارة المالية'
-    });
-
-    return `
-      <div class="corp-print-sheet" dir="${dir}">
-        ${headerHtml}
-        <table class="corp-print-table">
-          <thead>
-            <tr>
-              <th style="width: 4%; text-align: center;">${isEn ? '#' : 'م'}</th>
-              <th style="width: 14%; text-align: center;">${isEn ? 'Date' : 'التاريخ'}</th>
-              <th style="width: 10%; text-align: center;">${isEn ? 'Day' : 'اليوم'}</th>
-              <th style="width: 13%; text-align: ${numAlign};">${isEn ? 'Cash Received' : 'المستلم (ر.ق)'}</th>
-              <th style="width: 13%; text-align: ${numAlign};">${isEn ? 'Invoices' : 'الفواتير المقدمة'}</th>
-              <th style="width: 12%; text-align: ${numAlign};">${isEn ? 'Returned Cash' : 'كاش مرتجع'}</th>
-              <th style="width: 18%; text-align: ${txtAlign};">${isEn ? 'Description / Notes' : 'البيان / الملاحظات'}</th>
-              <th style="width: 16%; text-align: ${numAlign};">${isEn ? 'Running Balance' : 'الرصيد التراكمي'}</th>
-            </tr>
-          </thead>
-          <tbody>${ledgerRowsHtml}</tbody>
-          <tfoot>${tfootHtml}</tfoot>
-        </table>
-        ${footerHtml}
-      </div>
-    `;
-  }
-
-  // --------------------------------------------------------------------------
-  // 5. TAB 5: ANNUAL & MULTI-MONTH SUMMARY STATEMENT
-  // --------------------------------------------------------------------------
-  if (reportType === 'annual') {
-    const fromM = Math.min(state.annualFromMonth || 1, state.annualToMonth || 12);
-    const toM = Math.max(state.annualFromMonth || 1, state.annualToMonth || 12);
-    const isInv = state.annualDataType === 'invoices';
-    const monthsRange = [];
-    for (let m = fromM; m <= toM; m++) monthsRange.push(m);
-
-    const shortEnM = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const monthSummary = {};
-    let grandRecC = 0;
-    let grandDistC = 0;
-    let grandInvC = 0;
-
-    monthsRange.forEach(m => {
-      const daysCount = getDaysInMonth(state.year, m);
-      let recC = 0;
-      let distC = 0;
-      let invC = 0;
-      for (let d = 1; d <= daysCount; d++) {
-        const dt = getDayTotals(formatDateKey(state.year, m, d));
-        recC += toCents(dt.received);
-        distC += toCents(dt.distributed);
-        invC += toCents(dt.invoices);
-      }
-      monthSummary[m] = { rec: fromCents(recC), dist: fromCents(distC), inv: fromCents(invC) };
-      grandRecC += recC;
-      grandDistC += distC;
-      grandInvC += invC;
-    });
-
-    const grandRec = fromCents(grandRecC);
-    const grandDist = fromCents(grandDistC);
-    const grandInv = fromCents(grandInvC);
-    const annualPeople = getReportablePeople(state.year);
-    const modeLabel = isInv
-      ? (isEn ? 'Submitted Invoices Grid' : 'جدول الفواتير المقدمة')
-      : (isEn ? 'Disbursed Cash Grid' : 'جدول المبالغ المستلمة');
-
-    const headerHtml = buildCorporateHeaderHtml({
-      isEn,
-      docTitle: `${meta.title} (${modeLabel.toUpperCase()})`,
-      voucherNo: meta.voucherNo,
-      periodText: meta.periodText,
-      kpis: [
-        { label: isEn ? 'Selected Months' : 'نطاق الشهور', value: `${monthsRange.length} ${isEn ? 'Months' : 'شهور'}`, colorClass: '' },
-        { label: isEn ? 'Total Cash Received' : 'إجمالي المستلم بالفترة', value: `${formatNumber(grandRec)} ${curr}`, colorClass: 'corp-text-green' },
-        { label: isEn ? 'Total Disbursed to People' : 'إجمالي الموزع بالفترة', value: `${formatNumber(grandDist)} ${curr}`, colorClass: 'corp-text-blue' },
-        { label: isEn ? 'Total Submitted Invoices' : 'إجمالي الفواتير بالفترة', value: `${formatNumber(grandInv)} ${curr}`, colorClass: 'corp-text-purple' }
-      ]
-    });
-
-    const tableHtml = `
-      <table class="corp-print-matrix-table is-annual-matrix">
-        <colgroup>
-          <col style="width: 16%;">
-          <col style="width: 5.5%;">
-          ${monthsRange.map(() => `<col style="width: ${(62.5 / Math.max(monthsRange.length, 1)).toFixed(2)}%;">`).join('')}
-          <col style="width: 8%;">
-          <col style="width: 8%;">
-        </colgroup>
-        <thead>
-          <tr>
-            <th class="col-matrix-name">${isEn ? '# / Name' : '# / الاسم'}</th>
-            <th>${isEn ? 'Role' : 'الفئة'}</th>
-            ${monthsRange.map(m => `<th>${isEn ? shortEnM[m] : ARABIC_MONTHS[m]}</th>`).join('')}
-            <th>${isEn ? 'Period Cash' : 'إجمالي النقدية'}</th>
-            <th>${isEn ? 'Period Inv.' : 'إجمالي الفواتير'}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr class="corp-matrix-rec-row">
-            <td class="col-matrix-name">${isEn ? 'Monthly Cash Received' : 'توتال المستلم بالشهر'}</td>
-            <td>${isEn ? 'In' : 'وارد'}</td>
-            ${monthsRange.map(m => `<td>${monthSummary[m].rec > 0 ? formatNumber(monthSummary[m].rec) : '-'}</td>`).join('')}
-            <td>${formatNumber(grandRec)}</td>
-            <td>-</td>
-          </tr>
-          <tr class="corp-matrix-dist-row">
-            <td class="col-matrix-name">${isEn ? 'Monthly Cash Disbursed' : 'توتال الموزع بالشهر'}</td>
-            <td>${isEn ? 'Out' : 'منصرف'}</td>
-            ${monthsRange.map(m => `<td>${monthSummary[m].dist > 0 ? formatNumber(monthSummary[m].dist) : '-'}</td>`).join('')}
-            <td>${formatNumber(grandDist)}</td>
-            <td>${formatNumber(grandInv)}</td>
-          </tr>
-          ${annualPeople.length === 0
-            ? `<tr><td colspan="${monthsRange.length + 4}" style="padding: 18px; text-align: center;" class="corp-text-muted">${isEn ? 'No personnel records found for this year.' : 'لا يوجد أشخاص مسجلون لهذه السنة.'}</td></tr>`
-            : annualPeople.map(person => {
-                const pName = getPersonPrintDisplayName(person, isEn);
-                const rShort = person.role === 'staff' ? (isEn ? 'Staff' : 'ستاف') : (isEn ? 'Driver' : 'سائق');
-                let pCashC = 0;
-                let pInvC = 0;
-                const mCells = monthsRange.map(m => {
-                  const mt = getPersonMonthTotals(person.id, state.year, m);
-                  pCashC += toCents(mt.cash);
-                  pInvC += toCents(mt.invoice);
-                  const val = isInv ? mt.invoice : mt.cash;
-                  return `<td>${val > 0 ? formatNumber(val) : '-'}</td>`;
-                }).join('');
-                return `
-                  <tr>
-                    <td class="col-matrix-name">${person.num}. ${escapeHtml(pName)}</td>
-                    <td>${rShort}</td>
-                    ${mCells}
-                    <td class="corp-text-green">${formatNumber(fromCents(pCashC))}</td>
-                    <td class="corp-text-purple">${formatNumber(fromCents(pInvC))}</td>
-                  </tr>
-                `;
-              }).join('')}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td class="col-matrix-name">${isEn ? `GRAND TOTAL (${annualPeople.length})` : `التوتال العام (${annualPeople.length})`}</td>
-            <td>${isEn ? 'All' : 'الكل'}</td>
-            ${monthsRange.map(m => {
-              const val = isInv ? monthSummary[m].inv : monthSummary[m].dist;
-              return `<td>${val > 0 ? formatNumber(val) : '-'}</td>`;
-            }).join('')}
-            <td class="corp-text-green">${formatNumber(grandDist)}</td>
-            <td class="corp-text-purple">${formatNumber(grandInv)}</td>
-          </tr>
-        </tfoot>
-      </table>
-    `;
-
-    const footerHtml = buildCorporateFooterHtml({
-      isEn,
-      tafqeetLabel: isInv
-        ? (isEn ? 'Total Period Invoices in Words:' : 'إجمالي فواتير الفترة كتابة بالحروف:')
-        : (isEn ? 'Total Period Disbursed in Words:' : 'إجمالي الموزع بالفترة كتابة بالحروف:'),
-      tafqeetAmount: isInv ? grandInv : grandDist
-    });
-
-    return `<div class="corp-print-sheet" dir="${dir}">${headerHtml}${tableHtml}${footerHtml}</div>`;
-  }
-
-  // --------------------------------------------------------------------------
-  // 6. TAB 6: PEOPLE DIRECTORY & ANNUAL CUSTODY STANDING
-  // --------------------------------------------------------------------------
-  if (reportType === 'people') {
-    let list = [...(state.data.people || [])];
-    if (state.peopleManageFilter === 'active_only') {
-      list = list.filter(p => !p.archived);
-    } else if (state.peopleManageFilter === 'archived') {
-      list = list.filter(p => !!p.archived);
-    } else if (state.peopleManageFilter === 'driver') {
-      list = list.filter(p => !p.archived && p.role === 'driver');
-    } else if (state.peopleManageFilter === 'staff') {
-      list = list.filter(p => !p.archived && p.role === 'staff');
-    } else if (state.peopleManageFilter === 'active') {
-      list = list.filter(p => hasPersonAnyEntryInYear(p.id, state.year));
-    }
-
-    if (state.peopleManageSearch) {
-      const q = state.peopleManageSearch.trim();
-      list = list.filter(p =>
-        matchArabicSearch(p.name, q) ||
-        getPersonEnglishName(p).toLowerCase().includes(q.toLowerCase()) ||
-        matchArabicSearch(p.meta, q) ||
-        String(p.num).includes(q)
-      );
-    }
-
-    const driversCnt = list.filter(p => p.role === 'driver').length;
-    const staffCnt = list.filter(p => p.role === 'staff').length;
-    let sumCashC = 0;
-    let sumInvC = 0;
-    let sumRetC = 0;
-
-    const rowsHtml = list.length === 0
-      ? `<tr><td colspan="8" style="text-align: center; padding: 20px;" class="corp-text-muted">${isEn ? 'No personnel records match the current filter.' : 'لا توجد أسماء مطابقة للفلتر الحالي.'}</td></tr>`
-      : list.map((p, idx) => {
-          const yt = getPersonYearTotals(p.id, state.year);
-          sumCashC += toCents(yt.cash);
-          sumInvC += toCents(yt.invoice);
-          sumRetC += toCents(yt.returnedCash);
-          const pName = getPersonPrintDisplayName(p, isEn);
-          const roleTxt = (p.role === 'staff' ? (isEn ? 'Staff' : 'ستاف') : (isEn ? 'Driver' : 'سائق')) + (p.archived ? (isEn ? ' (Archived)' : ' (مؤرشف)') : '');
-          const metaTxt = p.meta ? (isEn ? translateFinancialTextToEnglish(p.meta) : p.meta) : '-';
-          const st = formatSettlementStatusForPrint(yt.cash, yt.invoice, yt.returnedCash, isEn);
-          return `
-            <tr>
-              <td style="text-align: center; font-weight: 700;">${p.num || (idx + 1)}</td>
-              <td style="text-align: ${txtAlign}; font-weight: 700;">${escapeHtml(pName)}</td>
-              <td style="text-align: center;">${escapeHtml(roleTxt)}</td>
-              <td style="text-align: ${txtAlign};">${escapeHtml(metaTxt)}</td>
-              <td class="corp-num ${yt.cash > 0 ? 'corp-text-green' : 'corp-text-muted'}" style="text-align: ${numAlign};">${yt.cash > 0 ? `${formatNumber(yt.cash)} ${curr}` : '-'}</td>
-              <td class="corp-num ${yt.invoice > 0 ? 'corp-text-purple' : 'corp-text-muted'}" style="text-align: ${numAlign};">${yt.invoice > 0 ? `${formatNumber(yt.invoice)} ${curr}` : '-'}</td>
-              <td class="corp-num ${yt.returnedCash > 0 ? 'corp-text-blue' : 'corp-text-muted'}" style="text-align: ${numAlign};">${yt.returnedCash > 0 ? `${formatNumber(yt.returnedCash)} ${curr}` : '-'}</td>
-              <td style="text-align: center; font-size: 8pt;" class="${st.cls}">${escapeHtml(st.text)}</td>
-            </tr>
-          `;
-        }).join('');
-
-    const netTotal = fromCents(sumCashC - (sumInvC + sumRetC));
-    const headerHtml = buildCorporateHeaderHtml({
-      isEn,
-      docTitle: meta.title,
-      voucherNo: meta.voucherNo,
-      periodText: meta.periodText,
-      kpis: [
-        { label: isEn ? 'Listed Personnel' : 'إجمالي الأسماء بالكشف', value: `${list.length}`, colorClass: '' },
-        { label: isEn ? 'Drivers / Staff Split' : 'سائقين / ستاف', value: isEn ? `${driversCnt} Drivers | ${staffCnt} Staff` : `${driversCnt} سائق | ${staffCnt} ستاف`, colorClass: 'corp-text-blue' },
-        { label: isEn ? `Year ${state.year} Cash Issued` : `إجمالي نقدية ${state.year}`, value: `${formatNumber(fromCents(sumCashC))} ${curr}`, colorClass: 'corp-text-green' },
-        { label: isEn ? `Year ${state.year} Invoices` : `إجمالي فواتير ${state.year}`, value: `${formatNumber(fromCents(sumInvC))} ${curr}`, colorClass: 'corp-text-purple' }
-      ]
-    });
-
-    const footerHtml = buildCorporateFooterHtml({
-      isEn,
-      tafqeetLabel: isEn ? 'Total Annual Cash Issued in Words:' : 'إجمالي النقدية السنوية المسلمة كتابة بالحروف:',
-      tafqeetAmount: fromCents(sumCashC)
-    });
-
-    return `
-      <div class="corp-print-sheet" dir="${dir}">
-        ${headerHtml}
-        <table class="corp-print-table">
-          <thead>
-            <tr>
-              <th style="width: 5%; text-align: center;">#</th>
-              <th style="width: 22%; text-align: ${txtAlign};">${isEn ? 'Driver / Staff Name' : 'اسم السائق / الموظف'}</th>
-              <th style="width: 11%; text-align: center;">${isEn ? 'Category' : 'الفئة'}</th>
-              <th style="width: 16%; text-align: ${txtAlign};">${isEn ? 'Vehicle / Department' : 'المركبة / القسم'}</th>
-              <th style="width: 11%; text-align: ${numAlign};">${isEn ? 'Year Cash' : 'نقدية السنة'}</th>
-              <th style="width: 11%; text-align: ${numAlign};">${isEn ? 'Year Invoices' : 'فواتير السنة'}</th>
-              <th style="width: 10%; text-align: ${numAlign};">${isEn ? 'Returned' : 'كاش مرتجع'}</th>
-              <th style="width: 14%; text-align: center;">${isEn ? 'Financial Standing' : 'الموقف المالي'}</th>
-            </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-          <tfoot>
-            <tr>
-              <td colspan="4" style="text-align: ${txtAlign};">${isEn ? `GRAND TOTAL (${list.length} Personnel)` : `الإجمالي العام (${list.length} اسم)`}</td>
-              <td class="corp-num corp-text-green" style="text-align: ${numAlign};">${formatNumber(fromCents(sumCashC))} ${curr}</td>
-              <td class="corp-num corp-text-purple" style="text-align: ${numAlign};">${formatNumber(fromCents(sumInvC))} ${curr}</td>
-              <td class="corp-num corp-text-blue" style="text-align: ${numAlign};">${formatNumber(fromCents(sumRetC))} ${curr}</td>
-              <td class="corp-num" style="text-align: center;">${isEn ? `Net: ${formatNumber(netTotal)} QAR` : `الصافي: ${formatNumber(netTotal)} ر.ق`}</td>
-            </tr>
-          </tfoot>
-        </table>
-        ${footerHtml}
-      </div>
-    `;
-  }
-
-  // --------------------------------------------------------------------------
-  // 7. TAB 7: COMPANY CUSTODY FUND & SAFE RECONCILIATION
-  // --------------------------------------------------------------------------
-  if (reportType === 'custody') {
-    const isDescCustody = options.sortOrder === 'desc';
-    const yRecList = [...getCustodyReceiptsForYear(state.year)].sort((a, b) =>
-      isDescCustody ? (b.date || '').localeCompare(a.date || '') : (a.date || '').localeCompare(b.date || '')
-    );
-    const ySetList = [...getCustodySettlementsForYear(state.year)].sort((a, b) =>
-      isDescCustody ? (b.date || '').localeCompare(a.date || '') : (a.date || '').localeCompare(b.date || '')
-    );
-    const yearReceived = fromCents(yRecList.reduce((acc, r) => acc + toCents(r.amount), 0));
-    const yearSettled = fromCents(ySetList.reduce((acc, s) => acc + toCents(s.amount), 0));
-    const companyBalance = subMoney(yearReceived, yearSettled);
-
-    let totalCustodyAllC = (state.data.custodyReceipts || []).reduce((acc, r) => acc + toCents(r.amount), 0);
-    let totalDailyRecAllC = Object.values(state.data.dailyReceipts || {}).reduce((acc, v) => acc + toCents(v), 0);
-    let totalRetAllC = 0;
-    let totalAdvAllC = 0;
-    let totalExtrasAllC = Object.values(state.data.dailyExtras || {}).reduce((acc, ex) => acc + toCents(ex && ex.amount), 0);
-    for (const dayEntries of Object.values(state.data.entries || {})) {
-      if (dayEntries) {
-        for (const e of Object.values(dayEntries)) {
-          if (e) {
-            totalAdvAllC += toCents(e.cash);
-            totalRetAllC += toCents(e.returnedCash || 0);
-          }
-        }
-      }
-    }
-    const drawerInflowsC = totalCustodyAllC > 0 ? (totalCustodyAllC + totalRetAllC) : (totalDailyRecAllC + totalRetAllC);
-    const drawerCash = fromCents(drawerInflowsC - (totalAdvAllC + totalExtrasAllC));
-
-    const driverSummaryList = [];
-    (state.data.people || []).forEach(p => {
-      const mTot = getPersonMonthTotals(p.id, state.year, state.month);
-      if (mTot.cash > 0 || mTot.invoice > 0 || mTot.returnedCash > 0) {
-        driverSummaryList.push({ person: p, ...mTot });
+      matrixRows.push(row);
+      if (mt.cash > 0 || mt.invoice > 0 || mt.returnedCash > 0) {
+        summaryRows.push([p.num, getPersonDisplayName(p), p.role === 'driver' ? 'سائق' : 'ستاف', mt.cash, mt.invoice, mt.returnedCash, mt.diff]);
       }
     });
-    driverSummaryList.sort((a, b) => b.diff - a.diff);
 
-    const headerHtml = buildCorporateHeaderHtml({
-      isEn,
-      docTitle: meta.title,
-      voucherNo: meta.voucherNo,
-      periodText: meta.periodText,
-      kpis: [
-        { label: isEn ? 'Received from Company' : 'إجمالي المستلم من الشركة', value: `${formatNumber(yearReceived)} ${curr}`, colorClass: 'corp-text-green' },
-        { label: isEn ? 'Invoice Batches Settled' : 'كشوف الفواتير المسلمة', value: `${formatNumber(yearSettled)} ${curr}`, colorClass: 'corp-text-purple' },
-        { label: isEn ? 'Pending Company Custody' : 'رصيد عهدة الشركة المعلق', value: `${formatNumber(companyBalance)} ${curr}`, colorClass: Math.abs(companyBalance) < 0.001 ? 'corp-text-green' : (companyBalance > 0 ? 'corp-text-amber' : 'corp-text-blue') },
-        { label: isEn ? 'Actual Drawer Cash' : 'النقدية الفعلية بالدرج', value: `${formatNumber(drawerCash)} ${curr}`, colorClass: drawerCash >= 0 ? 'corp-text-blue' : 'corp-text-red' }
-      ]
-    });
-
-    const receiptsTable = `
-      <div class="corp-print-section-title">${isEn ? `1. Company Custody Advances Received (${state.year})` : `1. سجل دفعات العهدة المستلمة من الشركة (${state.year})`}</div>
-      <table class="corp-print-table">
-        <thead>
-          <tr>
-            <th style="width: 5%; text-align: center;">#</th>
-            <th style="width: 14%; text-align: center;">${isEn ? 'Receipt Date' : 'تاريخ الاستلام'}</th>
-            <th style="width: 13%; text-align: center;">${isEn ? 'Month' : 'الشهر'}</th>
-            <th style="width: 18%; text-align: ${numAlign};">${isEn ? 'Amount Received' : 'المبلغ المستلم'}</th>
-            <th style="width: 18%; text-align: center;">${isEn ? 'Cheque / Voucher Ref' : 'رقم السند / الشيك'}</th>
-            <th style="width: 32%; text-align: ${txtAlign};">${isEn ? 'Description / Notes' : 'البيان / الملاحظات'}</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${yRecList.length === 0
-            ? `<tr><td colspan="6" style="text-align: center; padding: 12px;" class="corp-text-muted">${isEn ? `No custody advances recorded in ${state.year}.` : `لا توجد دفعات عهدة مسجلة في سنة ${state.year}.`}</td></tr>`
-            : yRecList.map((r, i) => {
-                const { m } = parseDateParts(r.date);
-                return `
-                  <tr>
-                    <td style="text-align: center; font-weight: 700;">${i + 1}</td>
-                    <td style="text-align: center; font-weight: 700;">${escapeHtml(r.date)}</td>
-                    <td style="text-align: center;">${escapeHtml(isEn ? ENGLISH_MONTHS[m] : ARABIC_MONTHS[m])}</td>
-                    <td class="corp-num corp-text-green" style="text-align: ${numAlign};">${formatNumber(r.amount)} ${curr}</td>
-                    <td style="text-align: center;">${escapeHtml(r.ref ? (isEn ? translateFinancialTextToEnglish(r.ref) : r.ref) : '-')}</td>
-                    <td style="text-align: ${txtAlign};">${escapeHtml(r.note ? (isEn ? translateFinancialTextToEnglish(r.note) : r.note) : '-')}</td>
-                  </tr>
-                `;
-              }).join('')}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td colspan="3" style="text-align: ${txtAlign};">${isEn ? 'Total Custody Received' : 'إجمالي المستلم من الشركة'}</td>
-            <td class="corp-num corp-text-green" style="text-align: ${numAlign};">${formatNumber(yearReceived)} ${curr}</td>
-            <td colspan="2"></td>
-          </tr>
-        </tfoot>
-      </table>
-    `;
-
-    const settlementsTable = `
-      <div class="corp-print-section-title">${isEn ? `2. Official Invoice Settlement Batches Submitted to Company (${state.year})` : `2. سجل كشوف الفواتير المسلمة للشركة لتسوية العهدة (${state.year})`}</div>
-      <table class="corp-print-table">
-        <thead>
-          <tr>
-            <th style="width: 5%; text-align: center;">#</th>
-            <th style="width: 14%; text-align: center;">${isEn ? 'Submission Date' : 'تاريخ التسليم'}</th>
-            <th style="width: 19%; text-align: ${txtAlign};">${isEn ? 'Covered Period' : 'الفترة / الشهر'}</th>
-            <th style="width: 18%; text-align: ${numAlign};">${isEn ? 'Settled Amount' : 'المبلغ المسوى'}</th>
-            <th style="width: 16%; text-align: center;">${isEn ? 'Batch Ref' : 'رقم كشف التصفية'}</th>
-            <th style="width: 28%; text-align: ${txtAlign};">${isEn ? 'Description / Notes' : 'البيان / الملاحظات'}</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${ySetList.length === 0
-            ? `<tr><td colspan="6" style="text-align: center; padding: 12px;" class="corp-text-muted">${isEn ? `No invoice settlement batches recorded in ${state.year}.` : `لا توجد كشوف تصفية مسجلة في سنة ${state.year}.`}</td></tr>`
-            : ySetList.map((s, i) => `
-                <tr>
-                  <td style="text-align: center; font-weight: 700;">${i + 1}</td>
-                  <td style="text-align: center; font-weight: 700;">${escapeHtml(s.date)}</td>
-                  <td style="text-align: ${txtAlign}; font-weight: 700;">${escapeHtml(s.period ? (isEn ? translateFinancialTextToEnglish(s.period) : s.period) : '-')}</td>
-                  <td class="corp-num corp-text-purple" style="text-align: ${numAlign};">${formatNumber(s.amount)} ${curr}</td>
-                  <td style="text-align: center;">${escapeHtml(s.ref ? (isEn ? translateFinancialTextToEnglish(s.ref) : s.ref) : '-')}</td>
-                  <td style="text-align: ${txtAlign};">${escapeHtml(s.note ? (isEn ? translateFinancialTextToEnglish(s.note) : s.note) : '-')}</td>
-                </tr>
-              `).join('')}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td colspan="3" style="text-align: ${txtAlign};">${isEn ? 'Total Invoice Batches Settled' : 'إجمالي الفواتير المسلمة لتسوية العهدة'}</td>
-            <td class="corp-num corp-text-purple" style="text-align: ${numAlign};">${formatNumber(yearSettled)} ${curr}</td>
-            <td colspan="2"></td>
-          </tr>
-        </tfoot>
-      </table>
-    `;
-
-    const driversCustodyTable = `
-      <div class="corp-print-section-title">${isEn ? `3. Active Personnel Custody Standing (${ENGLISH_MONTHS[state.month]} ${state.year})` : `3. موقف تصفية عُهد السائقين والموظفين (شهر ${ARABIC_MONTHS[state.month]} ${state.year})`}</div>
-      <table class="corp-print-table">
-        <thead>
-          <tr>
-            <th style="width: 5%; text-align: center;">#</th>
-            <th style="width: 25%; text-align: ${txtAlign};">${isEn ? 'Recipient Name' : 'اسم السائق / الموظف'}</th>
-            <th style="width: 10%; text-align: center;">${isEn ? 'Role' : 'الفئة'}</th>
-            <th style="width: 14%; text-align: ${numAlign};">${isEn ? 'Advances' : 'السُلف المستلمة'}</th>
-            <th style="width: 14%; text-align: ${numAlign};">${isEn ? 'Invoices' : 'الفواتير المقدمة'}</th>
-            <th style="width: 14%; text-align: ${numAlign};">${isEn ? 'Returned Cash' : 'كاش مرتجع'}</th>
-            <th style="width: 18%; text-align: center;">${isEn ? 'Net Standing' : 'الموقف الصافي'}</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${driverSummaryList.length === 0
-            ? `<tr><td colspan="7" style="text-align: center; padding: 12px;" class="corp-text-muted">${isEn ? 'No driver custody movements for this month.' : 'لا توجد حركات عهدة للسائقين في هذا الشهر.'}</td></tr>`
-            : driverSummaryList.map((item, i) => {
-                const pName = getPersonPrintDisplayName(item.person, isEn);
-                const st = formatSettlementStatusForPrint(item.cash, item.invoice, item.returnedCash, isEn);
-                return `
-                  <tr>
-                    <td style="text-align: center; font-weight: 700;">${i + 1}</td>
-                    <td style="text-align: ${txtAlign}; font-weight: 700;">${escapeHtml(pName)} <small class="corp-text-muted">(#${item.person.num})</small></td>
-                    <td style="text-align: center;">${item.person.role === 'staff' ? (isEn ? 'Staff' : 'ستاف') : (isEn ? 'Driver' : 'سائق')}</td>
-                    <td class="corp-num" style="text-align: ${numAlign};">${formatNumber(item.cash)} ${curr}</td>
-                    <td class="corp-num" style="text-align: ${numAlign};">${formatNumber(item.invoice)} ${curr}</td>
-                    <td class="corp-num" style="text-align: ${numAlign};">${formatNumber(item.returnedCash)} ${curr}</td>
-                    <td style="text-align: center;" class="${st.cls}">${escapeHtml(st.text)}</td>
-                  </tr>
-                `;
-              }).join('')}
-        </tbody>
-      </table>
-    `;
-
-    const footerHtml = buildCorporateFooterHtml({
-      isEn,
-      tafqeetLabel: isEn ? 'Pending Company Custody Balance in Words:' : 'رصيد عهدة الشركة المعلق كتابة بالحروف:',
-      tafqeetAmount: Math.abs(companyBalance)
-    });
-
-    return `<div class="corp-print-sheet" dir="${dir}">${headerHtml}${receiptsTable}${settlementsTable}${driversCustodyTable}${footerHtml}</div>`;
-  }
-
-  // --------------------------------------------------------------------------
-  // 8. TAB 8: TREASURY / SAFE TRANSACTIONS STATEMENT
-  // --------------------------------------------------------------------------
-  if (reportType === 'safe') {
-    const isYearScope = !!state.safeShowYear;
-    const targetM = state.safeMonth || state.month;
-    const fin = getSafeTabFinancials(state.year, targetM, isYearScope);
-    const isDescSafe = options.sortOrder === 'desc';
-    const withdrawals = [...(fin.withdrawalsList || [])].sort((a, b) =>
-      isDescSafe ? (b.date || '').localeCompare(a.date || '') : (a.date || '').localeCompare(b.date || '')
-    );
-    const invoices = [...(fin.allPeriodInvoicesList || fin.periodInvoicesList || [])].sort((a, b) =>
-      isDescSafe ? (b.date || '').localeCompare(a.date || '') : (a.date || '').localeCompare(b.date || '')
-    );
-
-    const headerHtml = buildCorporateHeaderHtml({
-      isEn,
-      docTitle: meta.title,
-      voucherNo: meta.voucherNo,
-      periodText: meta.periodText,
-      kpis: [
-        { label: isEn ? 'Prior Opening Balance' : 'رصيد افتتاحي مرحّل', value: `${fin.priorOpeningBalance > 0 ? '+' : ''}${formatNumber(fin.priorOpeningBalance)} ${curr}`, colorClass: 'corp-text-muted' },
-        { label: isEn ? 'Period Withdrawals' : 'سحوبات الفترة من الخزنة', value: `${formatNumber(fin.periodWithdrawn)} ${curr}`, colorClass: 'corp-text-green' },
-        { label: isEn ? 'Period Invoices Settled' : 'فواتير الفترة المسلمة', value: `${formatNumber(fin.periodInvoices)} ${curr}`, colorClass: 'corp-text-purple' },
-        { label: isEn ? 'Cumulative Net Balance' : 'الصافي التراكمي الشامل', value: `${fin.cumulativeNet > 0 ? '+' : ''}${formatNumber(fin.cumulativeNet)} ${curr}`, colorClass: Math.abs(fin.cumulativeNet) < 0.001 ? 'corp-text-green' : (fin.cumulativeNet > 0 ? 'corp-text-amber' : 'corp-text-blue') }
-      ]
-    });
-
-    const withdrawalsTable = `
-      <div class="corp-print-section-title">${isEn ? `1. Daily Cash Withdrawals from Treasury (${meta.periodText})` : `1. سجل السحوبات اليومية من الخزنة (${meta.periodText})`}</div>
-      <table class="corp-print-table">
-        <thead>
-          <tr>
-            <th style="width: 5%; text-align: center;">#</th>
-            <th style="width: 13%; text-align: center;">${isEn ? 'Date' : 'التاريخ'}</th>
-            <th style="width: 11%; text-align: center;">${isEn ? 'Day' : 'اليوم'}</th>
-            <th style="width: 16%; text-align: ${numAlign};">${isEn ? 'Withdrawn Amount' : 'المبلغ المسحوب'}</th>
-            <th style="width: 55%; text-align: ${txtAlign};">${isEn ? 'Disbursement Allocation & Recipients' : 'توزيع المبلغ والمستلمون'}</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${withdrawals.length === 0
-            ? `<tr><td colspan="5" style="text-align: center; padding: 14px;" class="corp-text-muted">${isEn ? 'No treasury withdrawals recorded for this period.' : 'لا توجد سحوبات مسجلة من الخزنة في هذه الفترة.'}</td></tr>`
-            : withdrawals.map((w, idx) => {
-                const { y, m, d } = parseDateParts(w.date);
-                const dayName = isEn ? getEnglishDayName(y, m, d) : getArabicDayName(y, m, d);
-                const parts = [];
-                if (w.distributed > 0) parts.push(isEn ? `Disbursed: ${formatNumber(w.distributed)} QAR` : `موزع سُلف: ${formatNumber(w.distributed)} ر.ق`);
-                if (w.extraAmount > 0) parts.push(isEn ? `Extra: ${formatNumber(w.extraAmount)} QAR` : `مصروف جانبي: ${formatNumber(w.extraAmount)} ر.ق`);
-                if (w.returnedCashTotal > 0) parts.push(isEn ? `Returned: ${formatNumber(w.returnedCashTotal)} QAR` : `كاش مرتجع: ${formatNumber(w.returnedCashTotal)} ر.ق`);
-                if (Math.abs(w.remaining) > 0.001) parts.push(isEn ? `Variance: ${w.remaining > 0 ? '+' : ''}${formatNumber(w.remaining)} QAR` : `الفرق: ${w.remaining > 0 ? '+' : ''}${formatNumber(w.remaining)} ر.ق`);
-
-                // Build language-aware recipients list from state.data.entries[w.date]
-                const dayEntries = (state.data.entries && state.data.entries[w.date]) || {};
-                const recList = [];
-                for (const [pid, entry] of Object.entries(dayEntries)) {
-                  const cv = Number(entry && entry.cash) || 0;
-                  if (cv > 0) {
-                    const pObj = state.data.people.find(px => px.id === pid);
-                    const nm = pObj ? getPersonPrintDisplayName(pObj, isEn) : (isEn ? 'Recipient' : 'شخص');
-                    recList.push(`${nm} (${formatNumber(cv)})`);
-                  }
-                }
-                const sep = isEn ? ', ' : '، ';
-                return `
-                  <tr>
-                    <td style="text-align: center; font-weight: 700;">${idx + 1}</td>
-                    <td style="text-align: center; font-weight: 700;">${escapeHtml(w.date)}</td>
-                    <td style="text-align: center;">${escapeHtml(dayName)}</td>
-                    <td class="corp-num corp-text-green" style="text-align: ${numAlign};">${formatNumber(w.amount)} ${curr}</td>
-                    <td style="text-align: ${txtAlign}; font-size: 8pt;">
-                      <div><strong>${escapeHtml(parts.join(' | ') || (isEn ? 'Not Distributed' : 'لم يوزع'))}</strong></div>
-                      ${recList.length > 0 ? `<div class="corp-text-muted" style="margin-top: 2px;">${isEn ? 'Recipients:' : 'المستلمون:'} ${escapeHtml(recList.join(sep))}</div>` : ''}
-                    </td>
-                  </tr>
-                `;
-              }).join('')}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td colspan="3" style="text-align: ${txtAlign};">${isEn ? 'Total Period Withdrawals' : 'إجمالي السحوبات للفترة'}</td>
-            <td class="corp-num corp-text-green" style="text-align: ${numAlign};">${formatNumber(fin.periodWithdrawn)} ${curr}</td>
-            <td>${isEn ? `Cumulative Historical Withdrawals: ${formatNumber(fin.cumulativeWithdrawn)} QAR` : `إجمالي السحوبات التراكمية: ${formatNumber(fin.cumulativeWithdrawn)} ر.ق`}</td>
-          </tr>
-        </tfoot>
-      </table>
-    `;
-
-    const invoicesTable = `
-      <div class="corp-print-section-title">${isEn ? `2. Invoices Submitted to Treasury (${meta.periodText})` : `2. سجل الفواتير المسلّمة للخزنة (${meta.periodText})`}</div>
-      <table class="corp-print-table">
-        <thead>
-          <tr>
-            <th style="width: 5%; text-align: center;">#</th>
-            <th style="width: 14%; text-align: center;">${isEn ? 'Date' : 'التاريخ'}</th>
-            <th style="width: 18%; text-align: ${numAlign};">${isEn ? 'Invoice Amount' : 'مبلغ الفاتورة'}</th>
-            <th style="width: 21%; text-align: center;">${isEn ? 'Reference / Batch' : 'رقم الفاتورة / المرجع'}</th>
-            <th style="width: 42%; text-align: ${txtAlign};">${isEn ? 'Description / Notes' : 'البيان / الملاحظات'}</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${invoices.length === 0
-            ? `<tr><td colspan="5" style="text-align: center; padding: 14px;" class="corp-text-muted">${isEn ? 'No treasury invoices recorded for this period.' : 'لم يتم تسجيل فواتير مسلمة للخزنة في هذه الفترة.'}</td></tr>`
-            : invoices.map((inv, idx) => {
-                const isRev = inv.status === 'reversed';
-                const refTxt = inv.ref ? (isEn ? translateFinancialTextToEnglish(inv.ref) : inv.ref) : '-';
-                let noteTxt = inv.note ? (isEn ? translateFinancialTextToEnglish(inv.note) : inv.note) : '-';
-                if (isRev) {
-                  const revReason = inv.reversalReason ? (isEn ? translateFinancialTextToEnglish(inv.reversalReason) : inv.reversalReason) : '';
-                  noteTxt += isEn
-                    ? ` [REVERSED: ${revReason}]`
-                    : ` [معكوسة: ${revReason}]`;
-                }
-                return `
-                  <tr>
-                    <td style="text-align: center; font-weight: 700;">${idx + 1}</td>
-                    <td style="text-align: center; font-weight: 700;">${escapeHtml(inv.date)}</td>
-                    <td class="corp-num ${isRev ? 'corp-text-red' : 'corp-text-purple'}" style="text-align: ${numAlign};">
-                      ${isRev ? `<del>${formatNumber(inv.amount)} ${curr}</del> (${isEn ? 'Reversed' : 'معكوسة'})` : `${formatNumber(inv.amount)} ${curr}`}
-                    </td>
-                    <td style="text-align: center;">${escapeHtml(refTxt)}</td>
-                    <td style="text-align: ${txtAlign};">${escapeHtml(noteTxt)}</td>
-                  </tr>
-                `;
-              }).join('')}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td colspan="2" style="text-align: ${txtAlign};">${isEn ? 'Total Active Invoices Settled' : 'إجمالي الفواتير المعتمدة المسلمة'}</td>
-            <td class="corp-num corp-text-purple" style="text-align: ${numAlign};">${formatNumber(fin.periodInvoices)} ${curr}</td>
-            <td colspan="2">${isEn ? `Cumulative Historical Invoices: ${formatNumber(fin.cumulativeInvoices)} QAR` : `إجمالي الفواتير التراكمية: ${formatNumber(fin.cumulativeInvoices)} ر.ق`}</td>
-          </tr>
-        </tfoot>
-      </table>
-    `;
-
-    let statusCalloutText = '';
-    if (Math.abs(fin.cumulativeNet) < 0.001) {
-      statusCalloutText = isEn
-        ? 'Reconciliation Summary: Account with Treasury is FULLY SETTLED (0.00 QAR). Submitted invoices cover 100% of cumulative cash withdrawals.'
-        : 'ملخص المطابقة مع الخزنة: الحساب خالص ومصفى بالكامل (0.00 ر.ق). الفواتير المسلمة غطت كافة السحوبات بالكامل.';
-    } else if (fin.cumulativeNet > 0) {
-      statusCalloutText = isEn
-        ? `Reconciliation Summary: Period Net = ${formatNumber(fin.periodNet)} QAR | Cumulative Pending Balance Owed to Treasury = ${formatNumber(fin.cumulativeNet)} QAR.`
-        : `ملخص المطابقة مع الخزنة: صافي الفترة = ${formatNumber(fin.periodNet)} ر.ق | الصافي التراكمي المعلق بذمتنا لصالح الخزنة = ${formatNumber(fin.cumulativeNet)} ر.ق.`;
-    } else {
-      statusCalloutText = isEn
-        ? `Reconciliation Summary: Period Net = ${formatNumber(fin.periodNet)} QAR | Cumulative Credit Due from Treasury = ${formatNumber(Math.abs(fin.cumulativeNet))} QAR.`
-        : `ملخص المطابقة مع الخزنة: صافي الفترة = ${formatNumber(fin.periodNet)} ر.ق | رصيد فواتير زائد مستحق لنا لدى الخزنة = ${formatNumber(Math.abs(fin.cumulativeNet))} ر.ق.`;
-    }
-
-    const footerHtml = buildCorporateFooterHtml({
-      isEn,
-      tafqeetLabel: isEn ? 'Cumulative Net Treasury Balance in Words:' : 'الصافي التراكمي مع الخزنة كتابة بالحروف:',
-      tafqeetAmount: Math.abs(fin.cumulativeNet)
-    });
-
-    return `
-      <div class="corp-print-sheet" dir="${dir}">
-        ${headerHtml}
-        ${withdrawalsTable}
-        ${invoicesTable}
-        <div class="corp-summary-callout">${escapeHtml(statusCalloutText)}</div>
-        ${footerHtml}
-      </div>
-    `;
-  }
-
-  // --------------------------------------------------------------------------
-  // 9. MODAL 1: INDIVIDUAL PETTY CASH CUSTODY & SETTLEMENT VOUCHER
-  // --------------------------------------------------------------------------
-  if (reportType === 'voucher') {
-    const v = getVoucherComputedData(state.voucherPersonId || state.selectedPersonId, isEn);
-    if (!v) {
-      return `<div class="corp-print-sheet" dir="${dir}"><p>${isEn ? 'No recipient selected.' : 'لم يتم اختيار مستلم.'}</p></div>`;
-    }
-
-    const pNum = String(v.person.num || 0).padStart(3, '0');
-    const voucherRef = `VCH-${state.selectedDate.replace(/-/g, '')}-${pNum}`;
-
-    const headerHtml = buildCorporateHeaderHtml({
-      isEn,
-      docTitle: isEn ? 'PETTY CASH CUSTODY & SETTLEMENT VOUCHER' : 'سند عُهدة نقدية وتصفية فواتير (PETTY CASH VOUCHER)',
-      voucherNo: voucherRef,
-      periodText: `${v.scopeLabel} | ${isEn ? 'Issued:' : 'إصدار:'} ${state.selectedDate}`,
-      kpis: [
-        { label: isEn ? 'Total Cash Received' : 'إجمالي المبالغ المستلمة', value: `${formatNumber(v.totalCash)} ${v.curr}`, colorClass: 'corp-text-green' },
-        { label: isEn ? 'Total Invoices Submitted' : 'إجمالي الفواتير المقدمة', value: `${formatNumber(v.totalInv)} ${v.curr}`, colorClass: 'corp-text-purple' },
-        { label: isEn ? 'Returned Cash in Hand' : 'الكاش المرتجع باليد', value: `${formatNumber(v.totalRet)} ${v.curr}`, colorClass: 'corp-text-blue' },
-        { label: isEn ? 'Net Custody Balance' : 'الصافي / المتبقي بالعهدة', value: `${formatNumber(v.diff)} ${v.curr}`, colorClass: Math.abs(v.diff) < 0.001 ? 'corp-text-green' : (v.diff > 0 ? 'corp-text-amber' : 'corp-text-blue') }
-      ]
-    });
-
-    const kvTableHtml = `
-      <table class="corp-voucher-kv-table">
-        <tr>
-          <th style="text-align: ${txtAlign};">${isEn ? 'Recipient Name:' : 'اسم المستلم:'}</th>
-          <td style="text-align: ${txtAlign};">${escapeHtml(v.dispName)}</td>
-          <th style="text-align: ${txtAlign};">${isEn ? 'Category / ID:' : 'الفئة / الرقم:'}</th>
-          <td style="text-align: ${txtAlign};">${escapeHtml(v.roleText)}</td>
-        </tr>
-        <tr>
-          <th style="text-align: ${txtAlign};">${isEn ? 'Vehicle / Department:' : 'رقم السيارة / القسم:'}</th>
-          <td style="text-align: ${txtAlign};">${escapeHtml(v.metaText)}</td>
-          <th style="text-align: ${txtAlign};">${isEn ? 'Accounting Period:' : 'الفترة المحاسبية:'}</th>
-          <td style="text-align: ${txtAlign};">${escapeHtml(v.scopeLabel)}</td>
-        </tr>
-        <tr>
-          <th style="text-align: ${txtAlign};">${isEn ? 'Total Cash Received:' : 'إجمالي المبالغ المستلمة:'}</th>
-          <td class="corp-num corp-text-green" style="text-align: ${txtAlign};">${formatNumber(v.totalCash)} ${v.curr}</td>
-          <th style="text-align: ${txtAlign};">${isEn ? 'Total Approved Invoices:' : 'إجمالي الفواتير المقدمة:'}</th>
-          <td class="corp-num corp-text-purple" style="text-align: ${txtAlign};">${formatNumber(v.totalInv)} ${v.curr}</td>
-        </tr>
-        <tr>
-          <th style="text-align: ${txtAlign};">${isEn ? 'Total Returned Cash:' : 'إجمالي الكاش المرتجع باليد:'}</th>
-          <td class="corp-num corp-text-blue" style="text-align: ${txtAlign};">${formatNumber(v.totalRet)} ${v.curr}</td>
-          <th style="text-align: ${txtAlign};">${isEn ? 'Net Settlement Status:' : 'صافي موقف التصفية:'}</th>
-          <td style="text-align: ${txtAlign};">${escapeHtml(v.netStatusText)}</td>
-        </tr>
-      </table>
-      <div class="corp-summary-callout">
-        ${isEn
-          ? `Acknowledgment: I, ${escapeHtml(v.dispName)}, confirm the accuracy of the above petty cash advances received and invoices submitted for ${escapeHtml(v.scopeLabel)}.`
-          : `إقرار استلام ومطابقة: أقر أنا المستلم (${escapeHtml(v.dispName)}) بصحة إجمالي المبالغ النقدية المستلمة والفواتير المقدمة الموضحة أعلاه عن ${escapeHtml(v.scopeLabel)}.`}
-      </div>
-    `;
-
-    const footerHtml = buildCorporateFooterHtml({
-      isEn,
-      tafqeetLabel: isEn ? 'Total Cash Received in Words:' : 'إجمالي المبالغ المستلمة كتابة بالحروف:',
-      tafqeetAmount: v.totalCash,
-      sig1: isEn ? `Recipient Signature (${v.dispName})` : `توقيع المستلم (${v.dispName})`,
-      sig2: isEn ? 'Petty Cash Custodian' : 'مسؤول العهدة والحركة (Petty Cash)',
-      sig3: isEn ? 'Accountant / Management Approval' : 'اعتماد المحاسب / الإدارة المالية'
-    });
-
-    return `<div class="corp-print-sheet" dir="${dir}">${headerHtml}${kvTableHtml}${footerHtml}</div>`;
-  }
-
-  // --------------------------------------------------------------------------
-  // 10. MODAL 2: REPLENISHMENT & EXPENSE CLASSIFICATION STATEMENT
-  // --------------------------------------------------------------------------
-  if (reportType === 'replenishment') {
-    const rep = getReplenishmentComputedData(isEn);
-    const voucherRef = `REP-${state.year}${String(state.month).padStart(2, '0')}-001`;
-
-    const headerHtml = buildCorporateHeaderHtml({
-      isEn,
-      docTitle: isEn ? 'PETTY CASH SETTLEMENT & REPLENISHMENT REQUEST' : 'كشف تسوية وطلب استعاضة صندوق العهدة النقدية',
-      voucherNo: voucherRef,
-      periodText: `${rep.periodLabel} | ${isEn ? 'Issued:' : 'إصدار:'} ${state.selectedDate}`,
-      kpis: [
-        { label: isEn ? 'Total Custody Received' : 'إجمالي العهدة المستلمة', value: `${formatNumber(rep.monthReceived)} ${rep.curr}`, colorClass: 'corp-text-green' },
-        { label: isEn ? 'Total Disbursed to Personnel' : 'إجمالي المنصرف للسائقين', value: `${formatNumber(rep.monthDistributed)} ${rep.curr}`, colorClass: 'corp-text-blue' },
-        { label: isEn ? 'Total Invoices for Replenishment' : 'إجمالي الفواتير للاستعاضة', value: `${formatNumber(rep.monthInvoices)} ${rep.curr}`, colorClass: 'corp-text-purple' },
-        { label: isEn ? 'Remaining Cash in Safe' : 'الكاش المتبقي بالخزنة', value: `${formatNumber(rep.cashInHand)} ${rep.curr}`, colorClass: rep.cashInHand >= 0 ? 'corp-text-green' : 'corp-text-red' }
-      ]
-    });
-
-    const catTableHtml = `
-      <div class="corp-print-section-title">${isEn ? 'Expense Categories & Submitted Invoices Classification' : 'ملخص تصنيف بنود المصروفات والفواتير المقدمة للاستعاضة'}</div>
-      <table class="corp-print-table">
-        <thead>
-          <tr>
-            <th style="width: 8%; text-align: center;">#</th>
-            <th style="width: 52%; text-align: ${txtAlign};">${isEn ? 'Expense Category / Classification' : 'البند / نوع المصروف'}</th>
-            <th style="width: 24%; text-align: ${numAlign};">${isEn ? 'Submitted Invoices Value' : 'قيمة الفواتير المقدمة'}</th>
-            <th style="width: 16%; text-align: center;">${isEn ? '% Share' : 'النسبة من الإجمالي'}</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${rep.categories.map((cat, idx) => `
-            <tr>
-              <td style="text-align: center; font-weight: 700;">${idx + 1}</td>
-              <td style="text-align: ${txtAlign}; font-weight: 700;">${escapeHtml(cat.label)}</td>
-              <td class="corp-num corp-text-purple" style="text-align: ${numAlign};">${formatNumber(cat.amount)} ${rep.curr}</td>
-              <td class="corp-num" style="text-align: center; font-weight: 700;">${cat.pct}%</td>
-            </tr>
-          `).join('')}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td colspan="2" style="text-align: ${txtAlign};">${isEn ? 'TOTAL INVOICES REQUESTED FOR REPLENISHMENT' : 'إجمالي الفواتير المطلوب استعاضتها من الإدارة المالية'}</td>
-            <td class="corp-num corp-text-purple" style="text-align: ${numAlign};">${formatNumber(rep.monthInvoices)} ${rep.curr}</td>
-            <td style="text-align: center;">100%</td>
-          </tr>
-        </tfoot>
-      </table>
-    `;
-
-    const footerHtml = buildCorporateFooterHtml({
-      isEn,
-      tafqeetLabel: isEn ? 'Total Replenishment Requested in Words:' : 'إجمالي مبلغ الاستعاضة المطلوب كتابة بالحروف:',
-      tafqeetAmount: rep.monthInvoices,
-      sig1: isEn ? 'Petty Cash Custodian' : 'مسؤول العهدة والصندوق',
-      sig2: isEn ? 'Internal Auditor / Accountant' : 'مراجع الحسابات',
-      sig3: isEn ? 'Financial Management / GM Approval' : 'اعتماد الإدارة المالية / المدير العام'
-    });
-
-    return `<div class="corp-print-sheet" dir="${dir}">${headerHtml}${catTableHtml}${footerHtml}</div>`;
-  }
-
-  return '';
-}
-
-function executeCorporateMountPrint(reportType, lang = 'ar', options = {}) {
-  if (typeof document === 'undefined') return;
-  const isEn = lang === 'en';
-  const orientation = options.orientation || getTabReportMeta(reportType, isEn).defaultOrientation || 'portrait';
-  const scale = options.scale || 'normal';
-  const showKpis = options.showKpis !== false;
-  const showTafqeet = options.showTafqeet !== false;
-  const showSignatures = options.showSignatures !== false;
-
-  const subEl = document.getElementById('printHeaderSubtitle');
-  const dateEl = document.getElementById('printHeaderDate');
-  const meta = getTabReportMeta(reportType, isEn);
-  if (subEl) subEl.textContent = meta.subtitle;
-  if (dateEl) {
-    const todayStr = getLocalTodayDateKey();
-    dateEl.textContent = isEn ? `Print Date: ${todayStr}` : `تاريخ الطباعة: ${todayStr}`;
-  }
-
-  // Tab 3 (Dispatch) uses its native corporate layout directly so inline custom edits & signature lines match 1:1
-  if (reportType === 'dispatch') {
-    const origDispatchLang = state.dispatchLang;
-    state.dispatchLang = isEn ? 'en' : 'ar';
-    renderDispatchTab();
-
-    const classes = [
-      'printing-dispatch',
-      isEn ? 'printing-lang-en' : 'printing-lang-ar',
-      orientation === 'landscape' ? 'printing-landscape' : 'printing-portrait'
+    sheets = [
+      {
+        name: 'ملخص الشهر',
+        rtl: true,
+        title: `${CORP_AR} — ملخص شهر ${ARABIC_MONTHS[state.month]} ${state.year}`,
+        subtitle: `إجمالي المستلم من الخزنة: ${formatNumber(fromCents(mRecCents))} ر.ق | تاريخ الاستخراج: ${todayGen}`,
+        headers: ['الرقم', 'الاسم', 'الفئة', 'إجمالي السلف (ر.ق)', 'إجمالي الفواتير (ر.ق)', 'الكاش المرتجع (ر.ق)', 'الصافي المعلّق (ر.ق)'],
+        rows: summaryRows.length > 0 ? summaryRows : [['-', 'لا توجد حركات مسجلة هذا الشهر', '-', 0, 0, 0, 0]],
+        totalsRow: ['', 'الإجمالي العام', '', fromCents(totCashC), fromCents(totInvC), fromCents(totRetC), fromCents(totCashC - totInvC - totRetC)]
+      },
+      {
+        name: 'التوزيع بالأيام',
+        rtl: true,
+        title: `${CORP_AR} — كشف التوزيع اليومي لشهر ${ARABIC_MONTHS[state.month]} ${state.year}`,
+        subtitle: `تاريخ الاستخراج: ${todayGen}`,
+        headers: header,
+        rows: matrixRows,
+        totalsRow: ['', 'الإجمالي الكلي', '', '', ...workDays.map(() => ''), fromCents(totCashC), fromCents(totInvC), fromCents(totRetC)]
+      }
     ];
-    if (scale === 'compact') classes.push('print-scale-compact');
-    if (scale === 'large') classes.push('print-scale-large');
-    if (!showKpis) classes.push('hide-print-kpis');
-    if (!showTafqeet) classes.push('hide-print-tafqeet');
-    if (!showSignatures) classes.push('hide-print-signatures');
-
-    document.body.classList.remove(
-      'printing-corporate-sheet', 'printing-tanker', 'printing-voucher',
-      'printing-landscape', 'printing-portrait', 'printing-lang-en', 'printing-lang-ar',
-      'print-scale-compact', 'print-scale-large', 'hide-print-kpis', 'hide-print-tafqeet', 'hide-print-signatures'
-    );
-    document.body.classList.add(...classes);
-
-    let cleaned = false;
-    const cleanupDispatch = () => {
-      if (cleaned) return;
-      cleaned = true;
-      document.body.classList.remove(...classes);
-      state.dispatchLang = origDispatchLang;
-      renderDispatchTab();
-      if (typeof window !== 'undefined' && window.removeEventListener) {
-        window.removeEventListener('afterprint', cleanupDispatch);
-      }
-    };
-    if (typeof window !== 'undefined' && window.addEventListener) {
-      window.addEventListener('afterprint', cleanupDispatch);
-    }
-    window.print();
-    setTimeout(cleanupDispatch, 1500);
-    return;
   }
 
-  // All other tabs (1, 2, 4, 5, 6, 7, 8) + Voucher + Replenishment render into #corporatePrintMount
-  const mount = document.getElementById('corporatePrintMount');
-  if (!mount) return;
-  mount.innerHTML = buildCorporatePrintDocumentHtml(reportType, isEn ? 'en' : 'ar', options);
-
-  const classes = [
-    'printing-corporate-sheet',
-    isEn ? 'printing-lang-en' : 'printing-lang-ar',
-    orientation === 'landscape' ? 'printing-landscape' : 'printing-portrait'
-  ];
-  if (scale === 'compact') classes.push('print-scale-compact');
-  if (scale === 'large') classes.push('print-scale-large');
-  if (!showKpis) classes.push('hide-print-kpis');
-  if (!showTafqeet) classes.push('hide-print-tafqeet');
-  if (!showSignatures) classes.push('hide-print-signatures');
-
-  document.body.classList.remove(
-    'printing-dispatch', 'printing-tanker', 'printing-voucher',
-    'printing-landscape', 'printing-portrait', 'printing-lang-en', 'printing-lang-ar',
-    'print-scale-compact', 'print-scale-large', 'hide-print-kpis', 'hide-print-tafqeet', 'hide-print-signatures'
-  );
-  document.body.classList.add(...classes);
-
-  let cleaned = false;
-  const cleanupMount = () => {
-    if (cleaned) return;
-    cleaned = true;
-    document.body.classList.remove(...classes);
-    mount.innerHTML = '';
-    if (typeof window !== 'undefined' && window.removeEventListener) {
-      window.removeEventListener('afterprint', cleanupMount);
-    }
-  };
-  if (typeof window !== 'undefined' && window.addEventListener) {
-    window.addEventListener('afterprint', cleanupMount);
-  }
-  window.print();
-  setTimeout(cleanupMount, 1500);
+  const xlsxBytes = createStyledXlsxWorkbook(sheets);
+  triggerXlsxDownload(xlsxBytes, filename);
+  showToast('تم تصدير ملف Excel المنسّق (.xlsx) بنجاح 📊');
 }
 
-function openUniversalPrintModal(targetTab) {
-  if (typeof document === 'undefined') return;
-  const tabId = (typeof targetTab === 'string' && targetTab) ? targetTab : (state.activeTab || 'daily');
-
-  // Tab 9 has its own rich custom print modal
-  if (tabId === 'tanker') {
-    openTankerPrintModal();
-    return;
-  }
-
-  state.universalPrintTargetTab = tabId;
-  const modal = document.getElementById('universalPrintModal');
-  if (!modal) {
-    printReportWithHeader(state.printLang || 'ar');
-    return;
-  }
-
-  const meta = getTabReportMeta(tabId, false);
-  const badgeEl = document.getElementById('universalPrintReportBadge');
-  if (badgeEl) {
-    badgeEl.textContent = meta.badgeAr;
-  }
-
-  // Pre-select chronological sort order (default: ascending 1 -> 30)
-  const defaultSort = state.printSortOrder || 'asc';
-  const radSortAsc = document.querySelector('input[name="univPrintSortOrder"][value="asc"]');
-  const radSortDesc = document.querySelector('input[name="univPrintSortOrder"][value="desc"]');
-  if (radSortAsc && radSortDesc) {
-    radSortAsc.checked = defaultSort !== 'desc';
-    radSortDesc.checked = defaultSort === 'desc';
-  }
-  const sortOrderRow = document.getElementById('univSortOrderRow');
-  if (sortOrderRow) {
-    sortOrderRow.classList.toggle('hidden', !['person', 'custody', 'safe'].includes(tabId));
-  }
-
-  // Pre-select default language (uses Tab 3's active language when on dispatch, otherwise remembered state.printLang)
-  const defaultLang = tabId === 'dispatch' ? (state.dispatchLang || 'ar') : (state.printLang || 'ar');
-  const radAr = document.querySelector('input[name="univPrintLang"][value="ar"]');
-  const radEn = document.querySelector('input[name="univPrintLang"][value="en"]');
-  if (radAr && radEn) {
-    radAr.checked = defaultLang !== 'en';
-    radEn.checked = defaultLang === 'en';
-  }
-
-  // Pre-select recommended page orientation for this report
-  const recOrientation = meta.defaultOrientation || 'portrait';
-  const radPort = document.querySelector('input[name="univPrintOrientation"][value="portrait"]');
-  const radLand = document.querySelector('input[name="univPrintOrientation"][value="landscape"]');
-  if (radPort && radLand) {
-    radPort.checked = recOrientation !== 'landscape';
-    radLand.checked = recOrientation === 'landscape';
-  }
-
-  // Show daily scope options only when printing Tab 1 (Daily)
-  const dailyScopeSec = document.getElementById('univDailyScopeSection');
-  if (dailyScopeSec) {
-    dailyScopeSec.classList.toggle('hidden', tabId !== 'daily');
-  }
-
-  modal.classList.remove('hidden');
-  modal.classList.add('active');
-}
-
-function closeUniversalPrintModal() {
-  if (typeof document === 'undefined') return;
-  const modal = document.getElementById('universalPrintModal');
-  if (modal) {
-    modal.classList.add('hidden');
-    modal.classList.remove('active');
-  }
-}
-
-function executeUniversalPrint() {
-  const tabId = state.universalPrintTargetTab || state.activeTab || 'daily';
-  const lang = document.querySelector('input[name="univPrintLang"]:checked')?.value || 'ar';
-  const orientation = document.querySelector('input[name="univPrintOrientation"]:checked')?.value || getTabReportMeta(tabId, lang === 'en').defaultOrientation;
-  const sortOrder = document.querySelector('input[name="univPrintSortOrder"]:checked')?.value || 'asc';
-  const scale = document.querySelector('input[name="univPrintScale"]:checked')?.value || 'normal';
-  const dailyScope = document.querySelector('input[name="univDailyScope"]:checked')?.value || 'active';
-  const showKpis = document.getElementById('chkUnivPrintKpis')?.checked ?? true;
-  const showTafqeet = document.getElementById('chkUnivPrintTafqeet')?.checked ?? true;
-  const showSignatures = document.getElementById('chkUnivPrintSignatures')?.checked ?? true;
-
-  state.printLang = lang;
-  state.printSortOrder = sortOrder;
-  closeUniversalPrintModal();
-
-  executeCorporateMountPrint(tabId, lang, {
-    orientation,
-    sortOrder,
-    scale,
-    dailyScope,
-    showKpis,
-    showTafqeet,
-    showSignatures
-  });
-}
-
-function printReportWithHeader(forcedLang, forcedOptions = {}) {
-  const tabId = state.activeTab || 'daily';
-  if (tabId === 'tanker' && typeof forcedLang !== 'string') {
-    openTankerPrintModal();
-    return;
-  }
-  const lang = (forcedLang === 'en' || forcedLang === 'ar')
-    ? forcedLang
-    : (tabId === 'dispatch' ? (state.dispatchLang || 'ar') : (state.printLang || 'ar'));
-  executeCorporateMountPrint(tabId, lang, forcedOptions);
-}
-
-function printVoucherOnly(forcedLang) {
-  const lang = (forcedLang === 'en' || forcedLang === 'ar') ? forcedLang : (state.voucherLang || 'ar');
-  state.voucherLang = lang;
-  renderVoucherModalContent();
-  executeCorporateMountPrint('voucher', lang, {
-    orientation: 'portrait',
-    scale: 'normal',
-    showKpis: true,
-    showTafqeet: true,
-    showSignatures: true
-  });
-}
 
 const MAX_BACKUP_SIZE = 15 * 1024 * 1024; // 15MB limit
 
@@ -9392,7 +7022,7 @@ function bindEvents() {
         );
       }
     } catch (err) {
-      alert(err.message);
+      erpAlert(err.message);
     }
   });
 
@@ -9649,11 +7279,11 @@ function bindEvents() {
   document.getElementById('btnDisableLocalPin')?.addEventListener('click', async () => {
     const cfg = getSavedLocalPinConfig();
     if (!cfg) return;
-    const enteredPin = prompt('لإلغاء القفل المحلي، أدخل رمز PIN الحالي للتأكيد:');
+    const enteredPin = await erpPrompt('لإلغاء القفل المحلي، أدخل رمز PIN الحالي للتأكيد:', '', { title: 'تأكيد إلغاء القفل المحلي', inputType: 'password', placeholder: '••••' });
     if (enteredPin === null) return;
     const computed = await computeLocalPinHash(cfg.salt, enteredPin.trim());
     if (computed !== cfg.pinHash) {
-      alert('رمز PIN الحالي غير صحيح — لم يتم إلغاء القفل.');
+      erpAlert('رمز PIN الحالي غير صحيح — لم يتم إلغاء القفل.');
       return;
     }
     try {
@@ -9666,11 +7296,11 @@ function bindEvents() {
     const acct = document.getElementById('cloudAccountNameInput').value.trim();
     const pin = document.getElementById('cloudPinInput').value.trim();
     if (!acct || !pin) {
-      alert('يرجى كتابة اسم الحساب ورمز PIN');
+      erpAlert('يرجى كتابة اسم الحساب ورمز PIN');
       return;
     }
     if (pin.length < 4) {
-      alert('رمز PIN يجب ألا يقل عن 4 أرقام');
+      erpAlert('رمز PIN يجب ألا يقل عن 4 أرقام');
       return;
     }
     try {
@@ -9801,8 +7431,8 @@ function bindEvents() {
     renderDailyTable();
   });
 
-  document.getElementById('btnClearDayDist').addEventListener('click', () => {
-    if (confirm('هل أنت متأكد من مسح توزيعات هذا اليوم فقط؟')) {
+  document.getElementById('btnClearDayDist').addEventListener('click', async () => {
+    if (await erpConfirm('هل أنت متأكد من مسح توزيعات هذا اليوم فقط؟')) {
       delete state.data.entries[state.selectedDate];
       saveState();
       renderDailyTab();
@@ -9921,7 +7551,7 @@ function bindEvents() {
 
   document.getElementById('btnSavePersonEntry').addEventListener('click', () => {
     if (!state.selectedPersonId) {
-      alert('يرجى إضافة أو اختيار شخص أولاً');
+      erpAlert('يرجى إضافة أو اختيار شخص أولاً');
       return;
     }
     const dateVal = document.getElementById('pEntryDate').value || state.selectedDate;
@@ -10006,7 +7636,7 @@ function bindEvents() {
       .filter(Boolean);
 
     if (names.length === 0) {
-      alert('يرجى كتابة أو لصق اسم واحد على الأقل');
+      erpAlert('يرجى كتابة أو لصق اسم واحد على الأقل');
       return;
     }
 
@@ -10029,9 +7659,9 @@ function bindEvents() {
     showToast(`تمت إضافة ${names.length} اسم بنجاح ✓`);
   });
 
-  document.getElementById('btnCreate60Slots').addEventListener('click', () => {
+  document.getElementById('btnCreate60Slots').addEventListener('click', async () => {
     if (state.data.people.length > 0) {
-      if (!confirm('سيتم إكمال القائمة لتصل إلى 60 خانة مرقمة. هل أنت موافق؟')) return;
+      if (!(await erpConfirm('سيتم إكمال القائمة لتصل إلى 60 خانة مرقمة. هل أنت موافق؟', { danger: false }))) return;
       while (state.data.people.length < 60) {
         const nextNum = state.data.people.length + 1;
         state.data.people.push({
@@ -10052,8 +7682,8 @@ function bindEvents() {
     showToast('تم تجهيز 60 خانة مرقمة جاهزة لكتابة الأسماء ✓');
   });
 
-  document.getElementById('btnClearAllPeople').addEventListener('click', () => {
-    if (confirm('هل أنت متأكد من مسح جميع الأسماء المسجلة والبدء بقائمة فارغة تماماً؟')) {
+  document.getElementById('btnClearAllPeople').addEventListener('click', async () => {
+    if (await erpConfirm('هل أنت متأكد من مسح جميع الأسماء المسجلة والبدء بقائمة فارغة تماماً؟')) {
       state.data.people = [];
       state.selectedPersonId = null;
       saveState();
@@ -10075,6 +7705,17 @@ function bindEvents() {
     });
   });
 
+  // Annual Charts & Insights Controls (Feature #3)
+  document.getElementById('btnToggleAnnualCharts')?.addEventListener('click', () => {
+    state.annualChartsCollapsed = !state.annualChartsCollapsed;
+    if (typeof renderAnnualChartsDashboard === 'function') {
+      renderAnnualChartsDashboard(state.data, state.year, state.annualChartsCollapsed);
+    }
+  });
+  document.getElementById('btnPrintInsightsCharts')?.addEventListener('click', () => {
+    openUniversalPrintModal('insights');
+  });
+
   // Tab 6: Company Custody Fund Controls
   document.getElementById('btnAddCustodyReceipt')?.addEventListener('click', () => {
     const dateVal = document.getElementById('custodyReceiptDate').value || state.selectedDate;
@@ -10083,7 +7724,7 @@ function bindEvents() {
     const noteVal = document.getElementById('custodyReceiptNote').value.trim();
 
     if (amountVal <= 0) {
-      alert('يرجى كتابة مبلغ الدفعة المستلمة من الشركة بشكل صحيح');
+      erpAlert('يرجى كتابة مبلغ الدفعة المستلمة من الشركة بشكل صحيح');
       return;
     }
 
@@ -10148,7 +7789,7 @@ function bindEvents() {
     const rawAmt = document.getElementById('custodySettlementAmount').value;
     const vAmt = validateMonetaryInput(rawAmt, false);
     if (!vAmt.valid || vAmt.value <= 0) {
-      alert('يرجى كتابة مبلغ كشف الفواتير المسلم للشركة بشكل صحيح (رقم موجب بدقة قرشين)');
+      erpAlert('يرجى كتابة مبلغ كشف الفواتير المسلم للشركة بشكل صحيح (رقم موجب بدقة قرشين)');
       return;
     }
     const amountVal = vAmt.value;
@@ -10318,7 +7959,7 @@ function bindEvents() {
     const inp = document.getElementById('newTankerProjectInput');
     const val = inp?.value?.trim();
     if (!val) {
-      alert('يرجى كتابة اسم المشروع أو الموقع أولاً');
+      erpAlert('يرجى كتابة اسم المشروع أو الموقع أولاً');
       return;
     }
     try {
@@ -10329,7 +7970,7 @@ function bindEvents() {
         inp.focus();
       }
     } catch (err) {
-      alert(err.message);
+      erpAlert(err.message);
     }
   };
   document.getElementById('btnAddTankerProjectSubmit')?.addEventListener('click', handleAddProjectFromDirectory);
@@ -10340,17 +7981,17 @@ function bindEvents() {
     }
   });
 
-  document.getElementById('tankerProjectsListContainer')?.addEventListener('click', (e) => {
+  document.getElementById('tankerProjectsListContainer')?.addEventListener('click', async (e) => {
     const btn = e.target.closest('.btn-delete-project');
     if (btn) {
       const prj = btn.getAttribute('data-project');
       if (!prj) return;
-      if (confirm(state.tankerLang === 'en' ? `Are you sure you want to delete project "${prj}"?` : `هل أنت متأكد من حذف مشروع "${prj}" من الدليل؟`)) {
+      if (await erpConfirm(state.tankerLang === 'en' ? `Are you sure you want to delete project "${prj}"?` : `هل أنت متأكد من حذف مشروع "${prj}" من الدليل؟`)) {
         try {
           removeProjectFromMasterList(prj);
           showToast(state.tankerLang === 'en' ? `Project "${prj}" removed from directory` : `تم حذف مشروع "${prj}" من الدليل`);
         } catch (err) {
-          alert(err.message);
+          erpAlert(err.message);
         }
       }
       return;
@@ -10365,7 +8006,7 @@ function bindEvents() {
       const msg = isEn
         ? `Warning: Project "${prj}" has ${count} delivery voucher(s).\nAre you sure you want to permanently delete this project and ALL its recorded vouchers?`
         : `تنبيه: مشروع "${prj}" مسجل عليه ${count} بون تفريغ.\nهل أنت متأكد من رغبتك في حذف هذا المشروع نهائياً مع كافة بونات التفريغ المرتبطة به؟`;
-      if (confirm(msg)) {
+      if (await erpConfirm(msg)) {
         if (state.data && Array.isArray(state.data.tankerDeliveries)) {
           state.data.tankerDeliveries = state.data.tankerDeliveries.filter(d => d.project !== prj);
         }
@@ -10491,7 +8132,7 @@ function bindEvents() {
   amountInp?.addEventListener('input', calcPrice);
 
   // Table row action delegation (Edit & Delete)
-  document.getElementById('tankerTableBody')?.addEventListener('click', (e) => {
+  document.getElementById('tankerTableBody')?.addEventListener('click', async (e) => {
     const editBtn = e.target.closest('.btn-edit-tanker');
     if (editBtn) {
       const id = editBtn.getAttribute('data-id');
@@ -10501,7 +8142,7 @@ function bindEvents() {
     const delBtn = e.target.closest('.btn-delete-tanker');
     if (delBtn) {
       const id = delBtn.getAttribute('data-id');
-      if (confirm('هل أنت متأكد من حذف هذا السجل نهائياً؟')) {
+      if (await erpConfirm('هل أنت متأكد من حذف هذا السجل نهائياً؟')) {
         deleteTankerDelivery(id);
         renderTankerTab();
         showToast('تم حذف السجل بنجاح');
@@ -10518,7 +8159,7 @@ function bindEvents() {
     if (success) {
       showToast(isEn ? 'Copied WhatsApp summary to clipboard! 📋' : 'تم نسخ ملخص الواتساب بنجاح! 📋');
     } else {
-      prompt(isEn ? 'Copy WhatsApp summary:' : 'انسخ ملخص الواتساب:', text);
+      await erpPrompt(isEn ? 'Copy WhatsApp summary:' : 'انسخ ملخص الواتساب:', text, { title: isEn ? 'WhatsApp Summary' : 'ملخص الواتساب' });
     }
   });
 
@@ -10538,7 +8179,7 @@ function bindEvents() {
     const rawAmt = document.getElementById('safeInvoiceAmount').value;
     const vAmt = validateMonetaryInput(rawAmt, false);
     if (!vAmt.valid || vAmt.value <= 0) {
-      alert('يرجى كتابة مبلغ الفاتورة المسلّمة للخزنة بشكل صحيح (رقم موجب بدقة قرشين)');
+      erpAlert('يرجى كتابة مبلغ الفاتورة المسلّمة للخزنة بشكل صحيح (رقم موجب بدقة قرشين)');
       return;
     }
     const amountVal = vAmt.value;
@@ -10620,7 +8261,7 @@ function bindEvents() {
     showToast('تم إلغاء تعديل الفاتورة');
   });
 
-  document.getElementById('btnAutoFillSafeMonthInvoices')?.addEventListener('click', () => {
+  document.getElementById('btnAutoFillSafeMonthInvoices')?.addEventListener('click', async () => {
     const targetMonth = state.safeMonth || state.month;
     const summary = getPeriodSettlementSummary(state.year, targetMonth, 'safe');
     const amtInput = document.getElementById('safeInvoiceAmount');
@@ -10630,7 +8271,7 @@ function bindEvents() {
     if (summary.isFullySettled) {
       const prevDate = summary.settlements[0]?.date || 'سابقاً';
       const prevRef = summary.settlements[0]?.ref || '-';
-      alert(
+      erpAlert(
         `⚠️ تنبيه منع الازدواجية والتكرار:\n\n` +
         `فواتير شهر ${summary.periodName} تم تسليمها للخزنة مسبقاً بمبلغ (${formatNumber(summary.totalSettled)} ر.ق) بتاريخ ${prevDate} (مرجع: ${prevRef}).\n` +
         `إجمالي فواتير الشهر الحالي: ${formatNumber(summary.currentDriverInvoices)} ر.ق.\n` +
@@ -10641,12 +8282,13 @@ function bindEvents() {
     }
 
     if (summary.hasPartialSettlement) {
-      if (confirm(
+      if (await erpConfirm(
         `💡 تنبيه - فواتير جديدة بعد التسوية السابقة للخزنة:\n\n` +
         `تم تسليم فواتير للخزنة سابقاً بمبلغ (${formatNumber(summary.totalSettled)} ر.ق) لهذا الشهر.\n` +
         `إجمالي الفواتير الآن (${formatNumber(summary.currentDriverInvoices)} ر.ق).\n` +
         `الفرق المتبقي غير المسوى: (${formatNumber(summary.unSettledDiff)} ر.ق).\n\n` +
-        `هل تريد تعبئة فارق الفواتير المتبقي (${formatNumber(summary.unSettledDiff)} ر.ق) كفاتورة تكميلية؟`
+        `هل تريد تعبئة فارق الفواتير المتبقي (${formatNumber(summary.unSettledDiff)} ر.ق) كفاتورة تكميلية؟`,
+        { danger: false, confirmText: 'تعبئة الفارق المتبقي' }
       )) {
         if (amtInput) amtInput.value = summary.unSettledDiff;
         if (refInput) refInput.value = `كشف تكميلي - فواتير شهر ${ARABIC_MONTHS[targetMonth]} ${state.year}`;
@@ -10732,15 +8374,15 @@ function bindEvents() {
   });
 
   // Rollback Action
-  document.getElementById('btnRollbackRestore')?.addEventListener('click', () => {
+  document.getElementById('btnRollbackRestore')?.addEventListener('click', async () => {
     const snapRaw = localStorage.getItem('petty_cash_pre_restore_snapshot');
     if (!snapRaw) {
-      alert('لا توجد نقطة تراجع محفوظة');
+      erpAlert('لا توجد نقطة تراجع محفوظة');
       return;
     }
     try {
       const snap = JSON.parse(snapRaw);
-      if (!confirm(`هل أنت متأكد من التراجع عن الاستعادة والعودة إلى البيانات السابقة كما كانت (${snap.dateFormatted || ''})؟`)) {
+      if (!(await erpConfirm(`هل أنت متأكد من التراجع عن الاستعادة والعودة إلى البيانات السابقة كما كانت (${snap.dateFormatted || ''})؟`, { danger: false, confirmText: 'نعم، استرجاع البيانات السابقة' }))) {
         return;
       }
       rollbackPreRestore();
@@ -10752,7 +8394,7 @@ function bindEvents() {
       }
       document.getElementById('btnRollbackRestore')?.classList.add('hidden');
     } catch (err) {
-      alert('تعذر استرجاع نقطة التراجع: ' + err.message);
+      erpAlert('تعذر استرجاع نقطة التراجع: ' + err.message);
     }
   });
 
@@ -10783,7 +8425,7 @@ function bindEvents() {
     if (!file) return;
 
     if (file.size > MAX_BACKUP_SIZE) {
-      alert(`⚠️ حجم الملف كبير جداً (${(file.size / (1024 * 1024)).toFixed(2)} ميجابايت). الحد الأقصى المسموح به هو 15 ميجابايت.`);
+      erpAlert(`⚠️ حجم الملف كبير جداً (${(file.size / (1024 * 1024)).toFixed(2)} ميجابايت). الحد الأقصى المسموح به هو 15 ميجابايت.`);
       e.target.value = '';
       return;
     }
@@ -10834,7 +8476,7 @@ function bindEvents() {
         }
         showToast('تم استعادة كافة البيانات والتحقق من سلامتها بنجاح ✓');
       } catch (err) {
-        alert('فشل استعادة النسخة الاحتياطية: ' + (err.message || 'الملف تالف أو غير صالح'));
+        erpAlert('فشل استعادة النسخة الاحتياطية: ' + (err.message || 'الملف تالف أو غير صالح'));
         const statusMsg = document.getElementById('restoreStatusMsg');
         if (statusMsg) {
           statusMsg.textContent = `❌ فشلت الاستعادة: ${err.message}`;
@@ -10873,6 +8515,37 @@ function bindEvents() {
       }).catch(() => {});
     });
   }
+}
+
+// ============================================================================
+// Runtime Bridge for Modular Print Engine (js/print-engine.js)
+// ============================================================================
+const __PC_RUNTIME__ = {
+  state,
+  getCustodyReceiptsForYear,
+  getCustodySettlementsForYear,
+  getDayTotals,
+  getPersonBalanceBeforeDate,
+  getPersonEntry,
+  getPersonMonthTotals,
+  getPersonYearTotals,
+  getReplenishmentComputedData,
+  getReportablePeople,
+  getSafeTabFinancials,
+  getVoucherComputedData,
+  hasPersonAnyEntryInYear,
+  openTankerPrintModal,
+  renderDispatchTab,
+  renderVoucherModalContent
+};
+if (typeof globalThis !== 'undefined') {
+  globalThis.__PC_RUNTIME__ = __PC_RUNTIME__;
+}
+const _printEngineFactory = (typeof createPrintEngine === 'function')
+  ? createPrintEngine
+  : (typeof require === 'function' ? require('./js/print-engine.js') : null);
+if (_printEngineFactory) {
+  Object.assign(globalThis, _printEngineFactory(__PC_RUNTIME__));
 }
 
 // ============================================================================
@@ -10927,7 +8600,9 @@ if (typeof module !== 'undefined' && module.exports) {
     rollbackPreRestore,
     getReportablePeople,
     getPersonBalanceBeforeDate,
-    getDayTotals,
+    getCustodyReceiptsForYear,
+  getCustodySettlementsForYear,
+  getDayTotals,
     extractNoteMathSum,
     getPersonMonthTotals,
     getPersonYearTotals,
@@ -10970,6 +8645,13 @@ if (typeof module !== 'undefined' && module.exports) {
     executeUniversalPrint,
     printReportWithHeader,
     printVoucherOnly,
-    printReplenishmentSheet
+    printReplenishmentSheet,
+    erpAlert,
+    erpConfirm,
+    erpPrompt,
+    createStyledXlsxWorkbook,
+    computeOverdueCustodyAlerts,
+    buildAgingWhatsAppReminder,
+    computeAnnualChartsData
   };
 }

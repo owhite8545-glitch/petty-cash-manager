@@ -210,9 +210,9 @@ sandbox.window.document = sandbox.document;
 sandbox.window.Blob = sandbox.Blob;
 sandbox.window.URL = sandbox.URL;
 
-// Load and evaluate app.js inside sandbox
-const appPath = path.join(__dirname, '..', 'app.js');
-const appCode = fs.readFileSync(appPath, 'utf8');
+// Load and evaluate modular app bundle (js/*.js + app.js) inside sandbox
+const { loadAppBundleSource } = require('./_load_app_bundle.js');
+const appCode = loadAppBundleSource(path.join(__dirname, '..'));
 vm.createContext(sandbox);
 vm.runInContext(appCode, sandbox);
 

@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet">
   <meta name="theme-color" content="#1e3a8a" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=20261208_delete_person" />
+  <link rel="stylesheet" href="styles.css?v=20261208_v3_full" />
 </head>
 <body class="senior-friendly">
   <!-- Dedicated Official Corporate Bilingual Print Mount (Renders pure AR/EN ERP statements) -->
@@ -337,6 +337,9 @@
         </div>
       </div>
 
+      <!-- Smart Overdue Custody Aging Alert Banner (Collapses cleanly when 0 overdue) -->
+      <div id="dailyAgingAlertCard" class="card aging-alert-card hidden no-print"></div>
+
       <!-- Filter & Search Bar for Daily Distribution Table -->
       <div class="card table-card">
         <div class="table-toolbar no-print">
@@ -357,6 +360,7 @@
               <button class="pill" data-filter="staff">👔 الستاف (<span id="countStaff">0</span>)</button>
               <button class="pill" data-filter="active_today">✅ أخذوا اليوم (<span id="countTodayActive">0</span>)</button>
               <button class="pill" data-filter="unsettled_month">⚠️ عليهم فواتير (<span id="countUnsettled">0</span>)</button>
+              <button class="pill" data-filter="overdue_aging">⏰ متأخرين (<span id="countOverdueAging">0</span>)</button>
             </div>
           </div>
 
@@ -941,6 +945,23 @@
         </div>
       </div>
 
+      <!-- Visual Analytics & Monthly Insights Card (Pure-SVG Corporate Charts) -->
+      <div id="annualChartsCard" class="card insights-card no-print">
+        <div class="insights-card-header">
+          <div>
+            <h3>📊 لوحة التحليلات والمقارنة الشهرية (<span id="annualChartsYearLabel">2026</span>)</h3>
+            <p class="text-muted">مقارنة الصرف والفواتير شهرياً، أعلى مشاريع استهلاك السولار، وتوزيع بنود المصروفات الرئيسية</p>
+          </div>
+          <div class="insights-header-actions">
+            <button type="button" id="btnPrintInsightsCharts" class="btn-corporate-print" title="طباعة تقرير التحليلات والرسوم البيانية بالعربي أو الإنجليزي">
+              🖨️ طباعة التحليلات
+            </button>
+            <button type="button" id="btnToggleAnnualCharts" class="btn btn-sm btn-outline">إخفاء الرسوم ▲</button>
+          </div>
+        </div>
+        <div id="annualChartsBody" class="insights-card-body"></div>
+      </div>
+
       <div class="card table-card">
         <div class="table-responsive matrix-scroll">
           <table class="data-table matrix-table" id="annualMatrixTable">
@@ -1234,6 +1255,9 @@
           </table>
         </div>
       </div>
+
+      <!-- Smart Overdue Custody Aging Summary Panel -->
+      <div id="custodyAgingAlertCard" class="card aging-alert-card no-print"></div>
 
       <!-- Table 3: Summary of Driver Pending Balances -->
       <div class="card table-card">
@@ -2529,9 +2553,38 @@
     </div>
   </div>
 
+  <!-- Clean Enterprise System Dialog (Replaces native browser alert/confirm/prompt) -->
+  <div id="erpSystemDialog" class="modal-overlay erp-sys-overlay hidden no-print" role="dialog" aria-labelledby="erpSysDialogTitle" aria-modal="true">
+    <div class="modal-card erp-dialog" style="max-width: 480px; width: 94%;">
+      <div class="erp-dialog-header">
+        <div>
+          <h3 id="erpSysDialogTitle" class="erp-dialog-title">إشعار النظام</h3>
+        </div>
+        <button type="button" id="erpSysDialogCloseBtn" class="modal-close-btn erp-dialog-close" aria-label="إغلاق">✕</button>
+      </div>
+      <div class="erp-dialog-body" style="padding-top: 16px; padding-bottom: 16px;">
+        <p id="erpSysDialogMessage" class="erp-sys-message"></p>
+        <div id="erpSysDialogInputWrap" class="hidden" style="margin-top: 12px;">
+          <input type="text" id="erpSysDialogInput" class="input-control erp-input" autocomplete="off" />
+        </div>
+      </div>
+      <div class="erp-dialog-footer">
+        <button type="button" id="erpSysDialogCancelBtn" class="erp-btn-cancel hidden">إلغاء</button>
+        <button type="button" id="erpSysDialogConfirmBtn" class="erp-btn-submit">حسناً</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toastContainer" class="toast-container no-print"></div>
 
-  <script src="app.js?v=20261208_delete_person"></script>
+  <script src="js/money-and-format.js?v=20261208_v3_full"></script>
+  <script src="js/i18n-translator.js?v=20261208_v3_full"></script>
+  <script src="js/erp-dialogs.js?v=20261208_v3_full"></script>
+  <script src="js/xlsx-exporter.js?v=20261208_v3_full"></script>
+  <script src="js/aging-alerts.js?v=20261208_v3_full"></script>
+  <script src="js/insights-charts.js?v=20261208_v3_full"></script>
+  <script src="js/print-engine.js?v=20261208_v3_full"></script>
+  <script src="app.js?v=20261208_v3_full"></script>
 </body>
 </html>

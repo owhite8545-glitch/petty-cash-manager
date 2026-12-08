@@ -1,10 +1,17 @@
 // Service Worker for Daily Petty Cash Manager
 // Network-First with Cache Fallback and Automatic Cache Update for True Offline Support
-const CACHE_NAME = 'petty-cash-v26-smart-person-delete';
+const CACHE_NAME = 'petty-cash-v28-v3-modular-aging-charts-xlsx';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './js/money-and-format.js',
+  './js/i18n-translator.js',
+  './js/erp-dialogs.js',
+  './js/xlsx-exporter.js',
+  './js/aging-alerts.js',
+  './js/insights-charts.js',
+  './js/print-engine.js',
   './app.js',
   './manifest.json',
   './assets/heliopolis-logo-transparent.png',

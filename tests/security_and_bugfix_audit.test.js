@@ -9,7 +9,8 @@ const path = require('path');
 const app = require('../app.js');
 
 const ROOT = path.join(__dirname, '..');
-const appJsSource = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+const { loadAppBundleSource } = require('./_load_app_bundle.js');
+const appJsSource = loadAppBundleSource(ROOT);
 const indexHtmlSource = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const swJsSource = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 const vercelIgnore = fs.readFileSync(path.join(ROOT, '.vercelignore'), 'utf8');

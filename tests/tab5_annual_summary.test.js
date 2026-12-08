@@ -9,7 +9,8 @@ console.log('================================================================\n'
 
 const projectDir = 'C:/Users/PC/.gemini/antigravity/scratch/petty-cash-manager';
 const html = fs.readFileSync(path.join(projectDir, 'index.html'), 'utf8');
-const appCode = fs.readFileSync(path.join(projectDir, 'app.js'), 'utf8');
+const { loadAppBundleSource } = require('./_load_app_bundle.js');
+const appCode = loadAppBundleSource(projectDir);
 
 const idMatches = [...html.matchAll(/id=["']([^"']+)["']/g)].map(m => m[1]);
 const elements = {};
@@ -127,6 +128,9 @@ const sandbox = {
   Array: Array,
   Object: Object,
   RegExp: RegExp,
+  Uint8Array: Uint8Array,
+  Uint32Array: Uint32Array,
+  TextEncoder: typeof TextEncoder !== 'undefined' ? TextEncoder : undefined,
   Blob: mockWindow.Blob,
   URL: mockWindow.URL,
   module: { exports: {} },
@@ -231,33 +235,49 @@ assert.strictEqual(elements['annualTotalDistributed'].textContent, '0', '2027 to
 assert.strictEqual(elements['annualTotalInvoices'].textContent, '0', '2027 total invoices must start at 0');
 console.log('  ✓ PASSED: [Test 6] Annual statement strictly isolates transaction data by calendar year');
 
-console.log('\n📌 CATEGORY 4: Annual Excel CSV Export Completeness & Security');
+console.log('\n📌 CATEGORY 4: Annual Excel (.xlsx) Export Completeness & Security');
 
-// Test 7: exportCurrentViewToExcel for Tab 5 generates complete structured CSV
+// Test 7: exportCurrentViewToExcel for Tab 5 generates genuine styled OpenXML .xlsx workbook
 state.year = 2026;
 state.activeTab = 'annual';
 state.annualFromMonth = 1;
 state.annualToMonth = 3;
 
-let exportedCsvString = '';
+let exportedBytes = null;
+let exportedText = '';
 sandbox.Blob = function(parts) {
-  exportedCsvString = parts.join('');
+  const first = parts && parts[0];
+  if (first instanceof Uint8Array) {
+    exportedBytes = first;
+    exportedText = Buffer.from(first).toString('utf8');
+  } else {
+    exportedBytes = null;
+    exportedText = parts.join('');
+  }
 };
 
 sandbox.exportCurrentViewToExcel();
-assert.ok(exportedCsvString.length > 0, 'Exported string must not be empty');
-assert.ok(exportedCsvString.includes('توتال المستلم بالشهر'), 'CSV must include monthly received summary row');
-assert.ok(exportedCsvString.includes('توتال الموزع بالشهر'), 'CSV must include monthly distributed summary row');
-assert.ok(exportedCsvString.includes('التوتال العام للشهور'), 'CSV must include grand totals footer row');
-assert.ok(exportedCsvString.includes('سائق أول'), 'CSV must include driver 1');
-assert.ok(exportedCsvString.includes('موظف ثان'), 'CSV must include staff 2');
-console.log('  ✓ PASSED: [Test 7] Annual Excel export generates complete accounting grid with monthly & grand summaries');
+assert.ok(exportedBytes && exportedBytes.length > 100, 'Exported .xlsx binary must not be empty');
+assert.strictEqual(exportedBytes[0], 0x50, 'PKZIP magic byte 0 must be P');
+assert.strictEqual(exportedBytes[1], 0x4B, 'PKZIP magic byte 1 must be K');
+assert.strictEqual(exportedBytes[2], 0x03, 'PKZIP magic byte 2 must be 0x03');
+assert.strictEqual(exportedBytes[3], 0x04, 'PKZIP magic byte 3 must be 0x04');
+assert.ok(exportedText.includes('xl/workbook.xml'), 'Archive must include OpenXML workbook.xml');
+assert.ok(exportedText.includes('توتال المستلم بالشهر'), 'XLSX must include monthly received summary row');
+assert.ok(exportedText.includes('توتال الموزع بالشهر'), 'XLSX must include monthly distributed summary row');
+assert.ok(exportedText.includes('التوتال العام للشهور'), 'XLSX must include grand totals footer row');
+assert.ok(exportedText.includes('سائق أول'), 'XLSX must include driver 1');
+assert.ok(exportedText.includes('موظف ثان'), 'XLSX must include staff 2');
+console.log('  ✓ PASSED: [Test 7] Annual Excel (.xlsx) export generates valid OpenXML workbook with monthly & grand summaries');
 
-// Test 8: Formula injection is prevented in Annual CSV export
+// Test 8: Formula injection is prevented in Annual .xlsx export
 state.data.people[0].name = '=CMD()|calc.exe';
 sandbox.exportCurrentViewToExcel();
-assert.ok(exportedCsvString.includes("'\=CMD()|calc.exe"), 'Formula trigger character must be prepended with single quote');
-console.log('  ✓ PASSED: [Test 8] Formula injection protection active on Annual CSV person records');
+assert.ok(
+  exportedText.includes("&apos;=CMD()|calc.exe") || exportedText.includes("'=CMD()|calc.exe"),
+  'Formula trigger character must be prepended with single quote in OpenXML'
+);
+console.log('  ✓ PASSED: [Test 8] Formula injection protection active on Annual .xlsx person records');
 
 console.log('\n📌 CATEGORY 5: Navigation & Empty State Resilience');
 
