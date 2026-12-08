@@ -14,6 +14,7 @@ const ALLOWED_PUBLIC_FILES = new Set([
   '/manifest.json',
   '/favicon.ico',
   '/assets/heliopolis-logo-transparent.png',
+  '/assets/heliopolis-white-logo.png',
   '/assets/heliopolis-logo.jpg',
   '/assets/heliopolis-banner-logo.jpg'
 ]);

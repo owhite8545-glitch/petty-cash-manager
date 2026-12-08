@@ -2,6 +2,7 @@ node_modules/
 *.mp4
 *.log
 .vercel/
+.neon/
 scratch/
 .tmp_*
 

@@ -1,16 +1,21 @@
 {
-  "name": "نظام إدارة العهد والبيتي كاش",
+  "id": "./",
+  "name": "شركة هليوبولس — نظام إدارة العهد والبيتي كاش",
   "short_name": "البيتي كاش",
-  "description": "إدارة العهد اليومية وحركة السائقين والستاف ومطابقة الصندوق",
+  "description": "إدارة العهد اليومية وحركة السائقين والستاف ومطابقة الصندوق وسولار التانكر",
+  "dir": "rtl",
+  "lang": "ar",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#f8fafc",
   "theme_color": "#1e3a8a",
   "icons": [
     {
-      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💰</text></svg>",
+      "src": "assets/heliopolis-logo-transparent.png",
       "sizes": "192x192 512x512",
-      "type": "image/svg+xml"
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

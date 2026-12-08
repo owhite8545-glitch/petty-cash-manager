@@ -237,6 +237,10 @@ function loadState() {
     if (state.eyeComfort && state.theme !== 'dark') {
       document.body.classList.add('eye-comfort');
     }
+
+    // Font size XL preference persistence
+    state.fontXL = localStorage.getItem('petty_cash_font_xl') === 'true';
+    document.body.classList.toggle('font-xl', state.fontXL);
   } catch (e) {}
 
   checkBackupReminder();
@@ -419,8 +423,8 @@ function formatCsvCell(cell) {
   if (cell === null || cell === undefined) return '""';
   if (typeof cell === 'number') return String(cell);
   let str = String(cell);
-  // CSV Formula Injection mitigation (CWE-1236): Prepend single quote if string starts with formula triggers
-  if (/^[\=\+\-\@\t\r]/.test(str)) {
+  // CSV Formula Injection mitigation (CWE-1236): Prepend single quote if string starts with formula triggers (even after whitespace/newlines)
+  if (/^[\s\t\r\n]*[\=\+\-\@]|^[\t\r\n]/.test(str)) {
     str = "'" + str;
   }
   return `"${str.replace(/"/g, '""')}"`;
@@ -437,6 +441,10 @@ function parseDateParts(dateStr) {
 
 function formatDateKey(y, m, d) {
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+function getLocalTodayDateKey(now = new Date()) {
+  return formatDateKey(now.getFullYear(), now.getMonth() + 1, now.getDate());
 }
 
 function getDaysInMonth(year, month) {
@@ -2668,7 +2676,7 @@ function sharePersonStatementWhatsApp() {
   }
 
   const waUrl = `https://wa.me/?text=${encodeURIComponent(message)}`;
-  window.open(waUrl, '_blank');
+  window.open(waUrl, '_blank', 'noopener,noreferrer');
   showToast('تم نسخ الكشف وفتح واتساب للإرسال 📲');
 }
 
@@ -5283,8 +5291,18 @@ function confirmMoveOrCopyDistribution() {
   const { y, m } = parseDateParts(targetDate);
   state.year = y;
   state.month = m;
-  document.getElementById('globalYear').value = String(y);
-  document.getElementById('globalMonth').value = String(m);
+  const yearSel = document.getElementById('globalYear');
+  if (yearSel) {
+    if (!Array.from(yearSel.options).some(opt => opt.value === String(y))) {
+      const newOpt = document.createElement('option');
+      newOpt.value = String(y);
+      newOpt.textContent = String(y);
+      yearSel.appendChild(newOpt);
+    }
+    yearSel.value = String(y);
+  }
+  const monthSel = document.getElementById('globalMonth');
+  if (monthSel) monthSel.value = String(m);
 
   saveState();
   renderAll();
@@ -5296,6 +5314,67 @@ function confirmMoveOrCopyDistribution() {
 // Popup Quick Calculator
 // ============================================================================
 
+// Pure-JS CSP-Safe Recursive-Descent Arithmetic Evaluator (zero eval / zero Function)
+function evaluateArithmeticExpression(rawExpr) {
+  if (typeof rawExpr !== 'string') return NaN;
+  const expr = rawExpr.replace(/×/g, '*').replace(/÷/g, '/').replace(/\s+/g, '');
+  if (!expr || expr.length > 120 || !/^[0-9+\-*/.()]+$/.test(expr)) return NaN;
+
+  let pos = 0;
+  function parseExpr() {
+    let val = parseTerm();
+    while (pos < expr.length && (expr[pos] === '+' || expr[pos] === '-')) {
+      const op = expr[pos++];
+      const right = parseTerm();
+      val = op === '+' ? val + right : val - right;
+    }
+    return val;
+  }
+  function parseTerm() {
+    let val = parseFactor();
+    while (pos < expr.length && (expr[pos] === '*' || expr[pos] === '/')) {
+      const op = expr[pos++];
+      const right = parseFactor();
+      if (op === '/') {
+        if (right === 0) return NaN;
+        val = val / right;
+      } else {
+        val = val * right;
+      }
+    }
+    return val;
+  }
+  function parseFactor() {
+    if (pos < expr.length && (expr[pos] === '+' || expr[pos] === '-')) {
+      const sign = expr[pos++] === '-' ? -1 : 1;
+      return sign * parseFactor();
+    }
+    if (expr[pos] === '(') {
+      pos++;
+      const val = parseExpr();
+      if (expr[pos] !== ')') return NaN;
+      pos++;
+      return val;
+    }
+    const start = pos;
+    let hasDot = false;
+    while (pos < expr.length && ((expr[pos] >= '0' && expr[pos] <= '9') || expr[pos] === '.')) {
+      if (expr[pos] === '.') {
+        if (hasDot) return NaN;
+        hasDot = true;
+      }
+      pos++;
+    }
+    if (pos === start) return NaN;
+    const num = parseFloat(expr.slice(start, pos));
+    return Number.isFinite(num) ? num : NaN;
+  }
+
+  const result = parseExpr();
+  if (pos !== expr.length || !Number.isFinite(result)) return NaN;
+  return Number(result.toFixed(4));
+}
+
 let calcDisplayVal = '0';
 function initQuickCalculator() {
   const display = document.getElementById('calcDisplay');
@@ -5305,36 +5384,51 @@ function initQuickCalculator() {
     display.value = calcDisplayVal;
   }
 
+  function handleCalcInput(val) {
+    if (val === 'C') {
+      calcDisplayVal = '0';
+    } else if (val === 'DEL') {
+      calcDisplayVal = calcDisplayVal.length > 1 && calcDisplayVal !== 'خطأ' ? calcDisplayVal.slice(0, -1) : '0';
+    } else if (val === '=') {
+      const res = evaluateArithmeticExpression(calcDisplayVal);
+      calcDisplayVal = Number.isFinite(res) ? String(res) : 'خطأ';
+    } else {
+      if (calcDisplayVal === '0' || calcDisplayVal === 'خطأ') {
+        calcDisplayVal = (val === '.') ? '0.' : val;
+      } else if (calcDisplayVal.length < 48) {
+        calcDisplayVal += val;
+      }
+    }
+    updateCalcDisplay();
+  }
+
   document.querySelectorAll('.btn-calc').forEach(btn => {
     btn.addEventListener('click', () => {
-      const val = btn.getAttribute('data-calc');
-      if (val === 'C') {
-        calcDisplayVal = '0';
-      } else if (val === 'DEL') {
-        calcDisplayVal = calcDisplayVal.length > 1 ? calcDisplayVal.slice(0, -1) : '0';
-      } else if (val === '=') {
-        try {
-          const safeExpr = calcDisplayVal.replace(/×/g, '*').replace(/÷/g, '/');
-          if (/^[0-9+\-*/. ()]+$/.test(safeExpr)) {
-            const res = Function(`'use strict'; return (${safeExpr})`)();
-            if (typeof res === 'number' && isFinite(res) && !isNaN(res)) {
-              calcDisplayVal = String(Number(res.toFixed(4)));
-            } else {
-              calcDisplayVal = 'خطأ';
-            }
-          }
-        } catch (e) {
-          calcDisplayVal = 'خطأ';
-        }
-      } else {
-        if (calcDisplayVal === '0' || calcDisplayVal === 'خطأ') {
-          calcDisplayVal = val;
-        } else {
-          calcDisplayVal += val;
-        }
-      }
-      updateCalcDisplay();
+      handleCalcInput(btn.getAttribute('data-calc'));
     });
+  });
+
+  // Allow keyboard input when quick calculator popup is open and user is not typing in a form field
+  window.addEventListener('keydown', (e) => {
+    const widget = document.getElementById('calculatorWidget');
+    if (!widget || widget.classList.contains('hidden')) return;
+    const activeTag = document.activeElement?.tagName;
+    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') {
+      if (document.activeElement.id !== 'calcDisplay') return;
+    }
+    if (/^[0-9+\-*/.()]$/.test(e.key)) {
+      e.preventDefault();
+      handleCalcInput(e.key);
+    } else if (e.key === 'Enter' || e.key === '=') {
+      e.preventDefault();
+      handleCalcInput('=');
+    } else if (e.key === 'Backspace') {
+      e.preventDefault();
+      handleCalcInput('DEL');
+    } else if (e.key === 'Delete') {
+      e.preventDefault();
+      handleCalcInput('C');
+    }
   });
 }
 
@@ -5364,6 +5458,7 @@ function copyPreviousDayDistribution() {
     state.data.entries[state.selectedDate][pid] = {
       cash: prevEntries[pid].cash || 0,
       invoice: existing.invoice || 0,
+      returnedCash: existing.returnedCash || 0,
       note: existing.note || prevEntries[pid].note || ''
     };
   });
@@ -5392,13 +5487,13 @@ function carryOverRemainingToNextWorkday() {
 
   const curExtra = getDayExtra(state.selectedDate);
   setDayExtra(state.selectedDate, {
-    amount: curExtra.amount + remAmount,
+    amount: addMoney(curExtra.amount, remAmount),
     note: curExtra.note ? `${curExtra.note} + مرحل ليوم ${nextDateKey}` : `مرحل ليوم ${nextDateKey}`,
     excludeFromCompany: true
   });
 
   const nextRec = getDayReceived(nextDateKey);
-  setDayReceived(nextDateKey, nextRec + remAmount);
+  setDayReceived(nextDateKey, addMoney(nextRec, remAmount));
 
   renderDailyTab();
   showToast(`تم ترحيل ${formatNumber(remAmount)} ر.ق إلى يوم ${nextDateKey} بنجاح 🔄`);
@@ -5547,7 +5642,7 @@ function addTankerDelivery(data = {}) {
 
   const date = (typeof data.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.date))
     ? data.date
-    : new Date().toISOString().split('T')[0];
+    : getLocalTodayDateKey();
 
   const delivery = {
     id: 'tank_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
@@ -5810,7 +5905,7 @@ function openTankerModal(deliveryId = null) {
     state.editingTankerDeliveryId = null;
     if (title) title.textContent = state.tankerLang === 'en' ? 'Log New Tanker Delivery' : 'تسجيل تفريغ تانكر سولار جديد';
     if (idInput) idInput.value = '';
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getLocalTodayDateKey();
     if (dateInput) dateInput.value = todayStr;
     if (prjInput) prjInput.value = '';
     if (litersInput) litersInput.value = '';
@@ -5881,7 +5976,7 @@ function handleSaveTankerDelivery() {
   }
 
   const deliveryData = {
-    date: dateInput?.value || new Date().toISOString().split('T')[0],
+    date: dateInput?.value || getLocalTodayDateKey(),
     project: prjInput?.value.trim() || '',
     liters: litersVal,
     pricePerLiter: priceVal || 0,
@@ -6435,7 +6530,7 @@ function exportTankerCsv() {
   const csvRows = [];
   csvRows.push([isEn ? '=== HELIOPOLIS ELECTRICITY, TRADING & CONTRACTING CO. LLC. ===' : '=== شركة هليوبولس للكهرباء و التجارة و المقاولات ذ.م.م. (HELIOPOLIS ELECTRICITY, TRADING & CONTRACTING CO. LLC.) ===']);
   csvRows.push([isEn ? '=== DIESEL DISBURSEMENT & PROJECT ALLOCATION STATEMENT ===' : '=== كشف تفريغ وتوزيع السولار على المشاريع (DIESEL DISBURSEMENT STATEMENT) ===']);
-  csvRows.push([isEn ? 'Report Generated Date' : 'تاريخ استخراج التقرير', new Date().toISOString().split('T')[0]]);
+  csvRows.push([isEn ? 'Report Generated Date' : 'تاريخ استخراج التقرير', getLocalTodayDateKey()]);
   csvRows.push([isEn ? 'Statement Period' : 'فترة الكشف', periodLabel]);
   if (state.tankerProjectFilter !== 'all') {
     csvRows.push([isEn ? 'Allocated Project' : 'المشروع المخصص', state.tankerProjectFilter]);
@@ -7790,7 +7885,7 @@ function buildCorporatePrintDocumentHtml(reportType, lang = 'ar', options = {}) 
       ledgerRowsHtml = `
         <tr>
           <td colspan="8" style="text-align: center; padding: 20px;" class="corp-text-muted">
-            ${isEn ? `No transactions recorded for ${pName} during ${periodDesc}.` : `لا توجد حركات مسجلة لـ ${pName} خلال ${periodDesc}.`}
+            ${isEn ? `No transactions recorded for ${escapeHtml(pName)} during ${escapeHtml(periodDesc)}.` : `لا توجد حركات مسجلة لـ ${escapeHtml(pName)} خلال ${escapeHtml(periodDesc)}.`}
           </td>
         </tr>
       `;
@@ -8575,8 +8670,8 @@ function buildCorporatePrintDocumentHtml(reportType, lang = 'ar', options = {}) 
       </table>
       <div class="corp-summary-callout">
         ${isEn
-          ? `Acknowledgment: I, ${v.dispName}, confirm the accuracy of the above petty cash advances received and invoices submitted for ${v.scopeLabel}.`
-          : `إقرار استلام ومطابقة: أقر أنا المستلم (${v.dispName}) بصحة إجمالي المبالغ النقدية المستلمة والفواتير المقدمة الموضحة أعلاه عن ${v.scopeLabel}.`}
+          ? `Acknowledgment: I, ${escapeHtml(v.dispName)}, confirm the accuracy of the above petty cash advances received and invoices submitted for ${escapeHtml(v.scopeLabel)}.`
+          : `إقرار استلام ومطابقة: أقر أنا المستلم (${escapeHtml(v.dispName)}) بصحة إجمالي المبالغ النقدية المستلمة والفواتير المقدمة الموضحة أعلاه عن ${escapeHtml(v.scopeLabel)}.`}
       </div>
     `;
 
@@ -8672,7 +8767,7 @@ function executeCorporateMountPrint(reportType, lang = 'ar', options = {}) {
   const meta = getTabReportMeta(reportType, isEn);
   if (subEl) subEl.textContent = meta.subtitle;
   if (dateEl) {
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getLocalTodayDateKey();
     dateEl.textContent = isEn ? `Print Date: ${todayStr}` : `تاريخ الطباعة: ${todayStr}`;
   }
 
@@ -8885,14 +8980,32 @@ function printVoucherOnly(forcedLang) {
 
 const MAX_BACKUP_SIZE = 15 * 1024 * 1024; // 15MB limit
 
+function hasForbiddenPrototypeKey(obj, depth = 0) {
+  if (!obj || typeof obj !== 'object' || depth > 12) return false;
+  if (Array.isArray(obj)) {
+    for (let i = 0; i < obj.length; i++) {
+      if (hasForbiddenPrototypeKey(obj[i], depth + 1)) return true;
+    }
+    return false;
+  }
+  const keys = Object.keys(obj);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (k === '__proto__' || k === 'prototype' || k === 'constructor') return true;
+    if (hasForbiddenPrototypeKey(obj[k], depth + 1)) return true;
+  }
+  return false;
+}
+
 function validateBackupPayload(parsed) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('صيغة ملف النسخة الاحتياطية غير صالحة (يجب أن يكون كائن JSON صحيح).');
   }
-  // Prevent prototype pollution
+  // Prevent prototype pollution recursively across all nested objects and arrays
   if (Object.prototype.hasOwnProperty.call(parsed, '__proto__') ||
       Object.prototype.hasOwnProperty.call(parsed, 'prototype') ||
-      Object.prototype.hasOwnProperty.call(parsed, 'constructor')) {
+      Object.prototype.hasOwnProperty.call(parsed, 'constructor') ||
+      hasForbiddenPrototypeKey(parsed)) {
     throw new Error('تم رفض الملف لأسباب أمنية (Prototype Pollution Detected).');
   }
 
@@ -8927,24 +9040,27 @@ function validateBackupPayload(parsed) {
   if (parsed.dailyReceipts && typeof parsed.dailyReceipts === 'object') {
     for (const [dateKey, amount] of Object.entries(parsed.dailyReceipts)) {
       if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
-        const numAmt = Number(amount);
-        if (Number.isFinite(numAmt) && numAmt >= 0) {
-          sanitizedDailyReceipts[dateKey] = fromCents(toCents(numAmt));
+        const vAmt = validateMonetaryInput(amount);
+        if (vAmt.valid) {
+          sanitizedDailyReceipts[dateKey] = vAmt.value;
         }
       }
     }
   }
 
-  // Validate dailyExtras
+  // Validate dailyExtras (preserve .note while also supporting legacy .description)
   const sanitizedDailyExtras = {};
   if (parsed.dailyExtras && typeof parsed.dailyExtras === 'object') {
     for (const [dateKey, extra] of Object.entries(parsed.dailyExtras)) {
       if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && extra && typeof extra === 'object') {
-        const numAmt = Number(extra.amount);
-        if (Number.isFinite(numAmt) && numAmt >= 0) {
+        const vAmt = validateMonetaryInput(extra.amount);
+        const noteText = typeof extra.note === 'string'
+          ? extra.note.trim()
+          : (typeof extra.description === 'string' ? extra.description.trim() : '');
+        if (vAmt.valid && (vAmt.value > 0 || noteText)) {
           sanitizedDailyExtras[dateKey] = {
-            amount: fromCents(toCents(numAmt)),
-            description: typeof extra.description === 'string' ? extra.description.trim() : '',
+            amount: vAmt.value,
+            note: noteText,
             excludeFromCompany: !!extra.excludeFromCompany
           };
         }
@@ -8973,9 +9089,9 @@ function validateBackupPayload(parsed) {
             archivedAt: new Date().toISOString()
           });
         }
-        const cash = Number.isFinite(Number(entry.cash)) && Number(entry.cash) >= 0 ? fromCents(toCents(entry.cash)) : 0;
-        const invoice = Number.isFinite(Number(entry.invoice)) && Number(entry.invoice) >= 0 ? fromCents(toCents(entry.invoice)) : 0;
-        const returnedCash = Number.isFinite(Number(entry.returnedCash)) && Number(entry.returnedCash) >= 0 ? fromCents(toCents(entry.returnedCash)) : 0;
+        const cash = validateMonetaryInput(entry.cash).value;
+        const invoice = validateMonetaryInput(entry.invoice).value;
+        const returnedCash = validateMonetaryInput(entry.returnedCash).value;
         const note = typeof entry.note === 'string' ? entry.note.trim() : '';
 
         if (cash > 0 || invoice > 0 || returnedCash > 0 || note) {
@@ -8992,19 +9108,29 @@ function validateBackupPayload(parsed) {
     const sanitized = [];
     arr.forEach((item, idx) => {
       if (!item || typeof item !== 'object') return;
+      const hasValidDate = typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date);
+      const vAmt = validateMonetaryInput(item.amount);
+      if (!hasValidDate && (!vAmt.valid || vAmt.value <= 0)) return; // skip clearly corrupted row
       const txId = String(item.id || (`${prefix}_${Date.now()}_${idx}`));
       if (seenTxIds.has(txId)) return; // skip duplicate tx IDs
       seenTxIds.add(txId);
-      const amount = Number.isFinite(Number(item.amount)) && Number(item.amount) >= 0 ? fromCents(toCents(item.amount)) : 0;
-      const date = typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : (state ? formatDateKey(state.year, state.month, 1) : '2026-01-01');
-      sanitized.push({
-        ...item,
+      const amount = vAmt.valid ? vAmt.value : 0;
+      const date = hasValidDate ? item.date : (state ? formatDateKey(state.year, state.month, 1) : '2026-01-01');
+      const cleanTx = {
         id: txId,
         date,
         amount,
         ref: typeof item.ref === 'string' ? item.ref.trim() : '',
         note: typeof item.note === 'string' ? item.note.trim() : ''
-      });
+      };
+      if (typeof item.period === 'string') cleanTx.period = item.period.trim();
+      if (typeof item.periodKey === 'string') cleanTx.periodKey = item.periodKey.trim();
+      if (typeof item.status === 'string') cleanTx.status = item.status;
+      if (typeof item.reversedAt === 'string') cleanTx.reversedAt = item.reversedAt;
+      if (typeof item.reversalReason === 'string') cleanTx.reversalReason = item.reversalReason.trim();
+      if (typeof item.createdAt === 'string') cleanTx.createdAt = item.createdAt;
+      if (typeof item.updatedAt === 'string') cleanTx.updatedAt = item.updatedAt;
+      sanitized.push(cleanTx);
     });
     return sanitized;
   };
@@ -9040,8 +9166,8 @@ function validateBackupPayload(parsed) {
       const tid = String(item.id || (`tank_${Date.now()}_${idx}`));
       if (seenTankerIds.has(tid)) return; // duplicate ID skipped
       seenTankerIds.add(tid);
-      const liters = Number.isFinite(Number(item.liters)) && Number(item.liters) > 0 ? Number(item.liters) : 0;
-      const amount = Number.isFinite(Number(item.amount)) && Number(item.amount) >= 0 ? fromCents(toCents(item.amount)) : 0;
+      const liters = Number.isFinite(Number(item.liters)) && Number(item.liters) > 0 && Number(item.liters) <= 10000000 ? Number(item.liters) : 0;
+      const amount = validateMonetaryInput(item.amount).value;
       const pricePerLiter = liters > 0 ? Number((amount / liters).toFixed(3)) : (Number.isFinite(Number(item.pricePerLiter)) ? Number(item.pricePerLiter) : 0);
       const date = typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : (state ? formatDateKey(state.year, state.month, 1) : '2026-01-01');
       sanitizedTankerDeliveries.push({
@@ -9090,17 +9216,28 @@ function migrateLegacyData(raw) {
 }
 
 function bindEvents() {
-  // Accessibility: Close modals with Escape key (WCAG 2.2 AA)
+  // Accessibility: Close modals with Escape key (WCAG 2.2 AA — never bypasses PIN Lock overlay)
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      document.querySelectorAll('.modal-overlay:not(.hidden)').forEach(m => {
+      document.querySelectorAll('.modal-overlay:not(.hidden):not(#pinLockOverlay)').forEach(m => {
         m.classList.add('hidden');
+        m.classList.remove('active');
       });
       const calc = document.getElementById('calculatorWidget');
       if (calc && !calc.classList.contains('hidden')) {
         calc.classList.add('hidden');
       }
     }
+  });
+
+  // Consistent UX: clicking the dark backdrop closes any standard modal (except the PIN Lock screen)
+  ['backupModal', 'cloudSyncModal', 'moveDistModal', 'replenishmentModal', 'voucherModal'].forEach(modalId => {
+    document.getElementById(modalId)?.addEventListener('click', (e) => {
+      if (e.target.id === modalId) {
+        e.target.classList.add('hidden');
+        e.target.classList.remove('active');
+      }
+    });
   });
 
   // Prevent accidental mouse-wheel value changes on focused number inputs
@@ -9116,11 +9253,20 @@ function bindEvents() {
     });
   });
 
-  // Font Size Toggle for 64yo User
+  // Font Size Toggle for 64yo User (persisted in localStorage)
+  const fontSizeLabelEl = document.getElementById('fontSizeLabel');
+  if (fontSizeLabelEl) {
+    fontSizeLabelEl.textContent = state.fontXL ? 'كبير جداً' : 'كبير';
+  }
   document.getElementById('btnToggleFontSize')?.addEventListener('click', () => {
     state.fontXL = !state.fontXL;
     document.body.classList.toggle('font-xl', state.fontXL);
-    document.getElementById('fontSizeLabel').textContent = state.fontXL ? 'كبير جداً' : 'كبير';
+    try {
+      localStorage.setItem('petty_cash_font_xl', String(state.fontXL));
+    } catch (err) {}
+    if (fontSizeLabelEl) {
+      fontSizeLabelEl.textContent = state.fontXL ? 'كبير جداً' : 'كبير';
+    }
     showToast(state.fontXL ? 'تم تكبير الخط إلى (كبير جداً) 🔍' : 'حجم الخط (كبير ومريح)');
   });
 
@@ -9202,13 +9348,163 @@ function bindEvents() {
   });
   initQuickCalculator();
 
-  // Cloud Sync & PIN Modal
+  // Local PIN Lock Modal & Real Enforced Lock Screen
   const cloudModal = document.getElementById('cloudSyncModal');
+  const pinLockOverlay = document.getElementById('pinLockOverlay');
+  let pinFailedAttempts = 0;
+  let pinCooldownUntil = 0;
+
+  async function computeLocalPinHash(salt, pin) {
+    if (typeof window !== 'undefined' && window.crypto && window.crypto.subtle) {
+      const enc = new TextEncoder();
+      const hashBuffer = await window.crypto.subtle.digest('SHA-256', enc.encode(`${salt}:${pin}`));
+      return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    let h = 0;
+    const str = `${salt}:${pin}`;
+    for (let i = 0; i < str.length; i++) {
+      h = ((h << 5) - h) + str.charCodeAt(i);
+      h |= 0;
+    }
+    return 'h_' + Math.abs(h).toString(16);
+  }
+
+  function getSavedLocalPinConfig() {
+    try {
+      const raw = localStorage.getItem('petty_cash_cloud_account');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.acct && parsed.pinHash && parsed.salt) return parsed;
+    } catch (e) {}
+    return null;
+  }
+
+  function refreshLocalPinModalUI() {
+    const cfg = getSavedLocalPinConfig();
+    const badge = document.getElementById('cloudSyncStatusBadge');
+    const acctInp = document.getElementById('cloudAccountNameInput');
+    const pinInp = document.getElementById('cloudPinInput');
+    const btnLockNow = document.getElementById('btnLockAppNow');
+    const btnDisable = document.getElementById('btnDisableLocalPin');
+    if (pinInp) pinInp.value = '';
+    if (cfg) {
+      if (acctInp && !acctInp.value) acctInp.value = cfg.acct;
+      if (badge) {
+        badge.textContent = `✓ القفل المحلي مفعّل لحساب (${cfg.acct}) على هذا المتصفح`;
+        badge.style.color = '#15803d';
+        badge.style.fontWeight = 'bold';
+      }
+      if (btnLockNow) btnLockNow.classList.remove('hidden');
+      if (btnDisable) btnDisable.classList.remove('hidden');
+    } else {
+      if (badge) {
+        badge.textContent = 'الحالة: بدون قفل PIN — التخزين محلي بالكامل على هذا الجهاز (Local-First) ✓';
+        badge.style.color = '';
+        badge.style.fontWeight = '';
+      }
+      if (btnLockNow) btnLockNow.classList.add('hidden');
+      if (btnDisable) btnDisable.classList.add('hidden');
+    }
+  }
+
+  function showPinLockScreen() {
+    const cfg = getSavedLocalPinConfig();
+    if (!cfg || !pinLockOverlay) return;
+    const acctLabel = document.getElementById('pinLockAccountLabel');
+    const errEl = document.getElementById('pinLockErrorMsg');
+    const unlockInp = document.getElementById('pinLockInput');
+    if (acctLabel) acctLabel.textContent = `الحساب المحمي: ${cfg.acct}`;
+    if (errEl) {
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+    }
+    if (unlockInp) unlockInp.value = '';
+    pinLockOverlay.classList.remove('hidden');
+    setTimeout(() => unlockInp?.focus(), 60);
+  }
+
+  async function attemptPinUnlock() {
+    const cfg = getSavedLocalPinConfig();
+    if (!cfg || !pinLockOverlay) return;
+    const errEl = document.getElementById('pinLockErrorMsg');
+    const unlockInp = document.getElementById('pinLockInput');
+    const now = Date.now();
+    if (now < pinCooldownUntil) {
+      const secs = Math.ceil((pinCooldownUntil - now) / 1000);
+      if (errEl) {
+        errEl.textContent = `محاولات خاطئة متكررة — يرجى الانتظار ${secs} ثانية.`;
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+    const candidate = (unlockInp?.value || '').trim();
+    if (!candidate) {
+      if (errEl) {
+        errEl.textContent = 'يرجى إدخال رمز PIN أولاً.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+    const computed = await computeLocalPinHash(cfg.salt, candidate);
+    if (computed === cfg.pinHash) {
+      pinFailedAttempts = 0;
+      pinCooldownUntil = 0;
+      pinLockOverlay.classList.add('hidden');
+      if (unlockInp) unlockInp.value = '';
+      showToast(`مرحباً ${cfg.acct} — تم فتح القفل بنجاح 🔓`);
+    } else {
+      pinFailedAttempts++;
+      if (pinFailedAttempts >= 5) {
+        pinCooldownUntil = Date.now() + 30000;
+        pinFailedAttempts = 0;
+      }
+      if (errEl) {
+        errEl.textContent = pinCooldownUntil > Date.now()
+          ? 'تم إدخال رمز خاطئ 5 مرات — انتظر 30 ثانية قبل المحاولة مجدداً.'
+          : 'رمز PIN غير صحيح، يرجى المحاولة مرة أخرى.';
+        errEl.classList.remove('hidden');
+      }
+      if (unlockInp) {
+        unlockInp.value = '';
+        unlockInp.focus();
+      }
+    }
+  }
+
+  document.getElementById('btnUnlockPinSubmit')?.addEventListener('click', attemptPinUnlock);
+  document.getElementById('pinLockInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      attemptPinUnlock();
+    }
+  });
+
   document.getElementById('btnCloudSyncModal')?.addEventListener('click', () => {
+    refreshLocalPinModalUI();
     cloudModal.classList.remove('hidden');
   });
   document.getElementById('btnCloseCloudSyncModal')?.addEventListener('click', () => {
     cloudModal.classList.add('hidden');
+  });
+  document.getElementById('btnLockAppNow')?.addEventListener('click', () => {
+    cloudModal.classList.add('hidden');
+    showPinLockScreen();
+  });
+  document.getElementById('btnDisableLocalPin')?.addEventListener('click', async () => {
+    const cfg = getSavedLocalPinConfig();
+    if (!cfg) return;
+    const enteredPin = prompt('لإلغاء القفل المحلي، أدخل رمز PIN الحالي للتأكيد:');
+    if (enteredPin === null) return;
+    const computed = await computeLocalPinHash(cfg.salt, enteredPin.trim());
+    if (computed !== cfg.pinHash) {
+      alert('رمز PIN الحالي غير صحيح — لم يتم إلغاء القفل.');
+      return;
+    }
+    try {
+      localStorage.removeItem('petty_cash_cloud_account');
+    } catch (e) {}
+    refreshLocalPinModalUI();
+    showToast('تم إلغاء القفل المحلي بنجاح 🔓');
   });
   document.getElementById('btnConnectCloudAccount')?.addEventListener('click', async () => {
     const acct = document.getElementById('cloudAccountNameInput').value.trim();
@@ -9222,23 +9518,14 @@ function bindEvents() {
       return;
     }
     try {
-      // Local Lock Security Note: Hash PIN with SHA-256 and salt for local browser verification only.
-      // This is a local-first client verification and does NOT provide cloud backend authentication.
-      const salt = 'petty_cash_salt_' + acct;
-      let pinHash = '';
-      if (window.crypto && window.crypto.subtle) {
-        const enc = new TextEncoder();
-        const hashBuffer = await window.crypto.subtle.digest('SHA-256', enc.encode(salt + ':' + pin));
-        pinHash = Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
-      } else {
-        let h = 0;
-        const str = salt + ':' + pin;
-        for (let i = 0; i < str.length; i++) {
-          h = ((h << 5) - h) + str.charCodeAt(i);
-          h |= 0;
-        }
-        pinHash = 'h_' + Math.abs(h).toString(16);
+      let randHex = Date.now().toString(16);
+      if (typeof window !== 'undefined' && window.crypto && window.crypto.getRandomValues) {
+        const bytes = new Uint8Array(12);
+        window.crypto.getRandomValues(bytes);
+        randHex = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
       }
+      const salt = `petty_cash_salt_${acct}_${randHex}`;
+      const pinHash = await computeLocalPinHash(salt, pin);
       localStorage.setItem('petty_cash_cloud_account', JSON.stringify({
         acct,
         pinHash,
@@ -9246,17 +9533,17 @@ function bindEvents() {
         lastSaved: new Date().toISOString()
       }));
     } catch (e) {}
-    const badge = document.getElementById('cloudSyncStatusBadge');
-    if (badge) {
-      badge.textContent = `✓ تم حفظ وتفعيل القفل المحلي (${acct}) على هذا الجهاز بنجاح`;
-      badge.style.color = '#15803d';
-      badge.style.fontWeight = 'bold';
-    }
-    showToast('تم حفظ وتفعيل القفل المحلي بنجاح ✓');
+    refreshLocalPinModalUI();
+    showToast('تم حفظ وتفعيل القفل المحلي بنجاح 🔒');
     setTimeout(() => {
       cloudModal.classList.add('hidden');
-    }, 1200);
+    }, 1000);
   });
+
+  // Enforce Local PIN Lock immediately on page startup if user previously configured one
+  if (getSavedLocalPinConfig()) {
+    showPinLockScreen();
+  }
 
   // Move or Copy Day's Distribution
   document.getElementById('btnOpenMoveDayDistModal')?.addEventListener('click', openMoveDistModal);
@@ -10351,13 +10638,22 @@ function bindEvents() {
         const parsed = JSON.parse(ev.target.result);
         const validatedData = validateBackupPayload(parsed);
 
-        // Before replacing data: Create automatic pre-restore snapshot in localStorage
+        // Before replacing data: Create automatic pre-restore snapshot in localStorage (graceful if quota tight)
         const snapshot = {
           timestamp: Date.now(),
           dateFormatted: new Date().toLocaleString('ar-QA'),
           data: JSON.parse(JSON.stringify(state.data))
         };
-        localStorage.setItem('petty_cash_pre_restore_snapshot', JSON.stringify(snapshot));
+        let snapshotSaved = false;
+        try {
+          localStorage.setItem('petty_cash_pre_restore_snapshot', JSON.stringify(snapshot));
+          snapshotSaved = true;
+        } catch (snapErr) {
+          try {
+            localStorage.removeItem('petty_cash_pre_restore_snapshot');
+          } catch (e2) {}
+          console.warn('Skipped pre-restore snapshot due to tight localStorage quota:', snapErr);
+        }
 
         // Apply new validated data
         state.data = validatedData;
@@ -10366,13 +10662,19 @@ function bindEvents() {
 
         const statusMsg = document.getElementById('restoreStatusMsg');
         if (statusMsg) {
-          statusMsg.textContent = `✓ تم التحقق من سلامة البيانات واستعادتها بنجاح (${validatedData.people.length} اسم). تم حفظ نقطة تراجع للبيانات السابقة.`;
+          statusMsg.textContent = snapshotSaved
+            ? `✓ تم التحقق من سلامة البيانات واستعادتها بنجاح (${validatedData.people.length} اسم). تم حفظ نقطة تراجع للبيانات السابقة.`
+            : `✓ تم التحقق من سلامة البيانات واستعادتها بنجاح (${validatedData.people.length} اسم). (لم تتسع ذاكرة المتصفح لحفظ نقطة التراجع السابقة)`;
           statusMsg.style.color = '#15803d';
         }
         const btnRollback = document.getElementById('btnRollbackRestore');
         if (btnRollback) {
-          btnRollback.classList.remove('hidden');
-          btnRollback.textContent = `↩️ تراجع عن آخر استعادة (نقطة حفظ: ${snapshot.dateFormatted})`;
+          if (snapshotSaved) {
+            btnRollback.classList.remove('hidden');
+            btnRollback.textContent = `↩️ تراجع عن آخر استعادة (نقطة حفظ: ${snapshot.dateFormatted})`;
+          } else {
+            btnRollback.classList.add('hidden');
+          }
         }
         showToast('تم استعادة كافة البيانات والتحقق من سلامتها بنجاح ✓');
       } catch (err) {
@@ -10389,23 +10691,22 @@ function bindEvents() {
     reader.readAsText(file);
   });
 
-  // PWA Support & Install Prompt
+  // PWA Support & Install Prompt (bind click once to avoid duplicate listeners)
   let deferredPrompt = null;
+  const btnInstallPwa = document.getElementById('btnInstallPWA');
+  btnInstallPwa?.addEventListener('click', () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    deferredPrompt.userChoice.then(() => {
+      deferredPrompt = null;
+      btnInstallPwa.classList.add('hidden');
+    });
+  });
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredPrompt = e;
-    const btnInstall = document.getElementById('btnInstallPWA');
-    if (btnInstall) {
-      btnInstall.classList.remove('hidden');
-      btnInstall.addEventListener('click', () => {
-        if (deferredPrompt) {
-          deferredPrompt.prompt();
-          deferredPrompt.userChoice.then(() => {
-            deferredPrompt = null;
-            btnInstall.classList.add('hidden');
-          });
-        }
-      });
+    if (btnInstallPwa) {
+      btnInstallPwa.classList.remove('hidden');
     }
   });
 
@@ -10474,7 +10775,9 @@ if (typeof module !== 'undefined' && module.exports) {
     loadState,
     saveState,
     createCleanData,
-        formatCsvCell,
+    formatCsvCell,
+    getLocalTodayDateKey,
+    evaluateArithmeticExpression,
     getDailyDispatchList,
     getDailyDispatchKpis,
     transliterateArabicNameToEnglish,

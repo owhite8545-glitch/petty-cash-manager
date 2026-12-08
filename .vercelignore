@@ -2,6 +2,7 @@
 .git
 .github
 .gitignore
+.neon/
 .env*
 .tmp*
 .tmp_edge_e2e_profile
@@ -9,7 +10,10 @@
 tests/
 scratch/
 server.js
+*.md
 PROJECT_MEMORY.md
+SESSION_HANDOFF.md
+SESSION_HANDOFF_LATEST.md
 test_tab7_verify.js
 *.bat
 *.zip

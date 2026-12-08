@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>نظام إدارة العُهد النقدية اليومية والفواتير (البيتي كاش)</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💰</text></svg>">
+  <link rel="icon" type="image/png" href="assets/heliopolis-logo-transparent.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet">
   <meta name="theme-color" content="#1e3a8a" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=20261208_erp_clean" />
+  <link rel="stylesheet" href="styles.css?v=20261208_audit_hardened" />
 </head>
 <body class="senior-friendly">
   <!-- Dedicated Official Corporate Bilingual Print Mount (Renders pure AR/EN ERP statements) -->
@@ -79,8 +79,8 @@
         <button id="btnToggleCalculator" class="btn btn-outline" title="آلة حاسبة سريعة لجمع الفواتير والأرقام">
           <span>🧮</span> حاسبة
         </button>
-        <button id="btnCloudSyncModal" class="btn btn-outline" title="المزامنة السحابية وحفظ الحساب برمز PIN على أي جهاز">
-          <span>☁️</span> الحساب والمزامنة
+        <button id="btnCloudSyncModal" class="btn btn-outline" title="قفل وحماية التطبيق برمز PIN محلي على هذا الجهاز">
+          <span>🔒</span> قفل محلي
         </button>
         <button id="btnInstallPWA" class="btn btn-outline hidden" title="تثبيت الموقع كتطبيق مستقل على سطح المكتب أو شاشة الموبايل">
           <span>📲</span> تثبيت التطبيق
@@ -496,10 +496,10 @@
               <!-- Language Segmented Control -->
               <div class="dispatch-lang-switch no-print" role="group" aria-label="Language Selector">
                 <button type="button" id="btnDispatchLangAr" class="btn btn-sm btn-lang active" title="عرض باللغة العربية">
-                  🇸🇦 عربي (Arabic)
+                  عربي
                 </button>
                 <button type="button" id="btnDispatchLangEn" class="btn btn-sm btn-lang" title="Switch to English">
-                  🇬🇧 English (إنجليزي)
+                  English
                 </button>
               </div>
             </div>
@@ -1482,10 +1482,10 @@
               <!-- Language Segmented Control -->
               <div class="dispatch-lang-switch no-print" role="group" aria-label="Tanker Language Selector">
                 <button type="button" id="btnTankerLangAr" class="btn btn-sm btn-lang active" title="عرض باللغة العربية">
-                  🇸🇦 عربي (Arabic)
+                  عربي
                 </button>
                 <button type="button" id="btnTankerLangEn" class="btn btn-sm btn-lang" title="Switch to English">
-                  🇬🇧 English (إنجليزي)
+                  English
                 </button>
               </div>
             </div>
@@ -1764,8 +1764,8 @@
         <h3 id="repModalHeaderTitle" style="margin: 0;">📄 كشف تصفية وطلب استعاضة العهدة النقدية للإدارة المالية</h3>
         <div style="display: flex; align-items: center; gap: 10px;">
           <div class="dispatch-lang-switch no-print" role="group" aria-label="Replenishment Language Selector">
-            <button type="button" id="btnRepLangAr" class="btn btn-sm btn-lang active" title="عرض وطباعة باللغة العربية">🇸🇦 عربي</button>
-            <button type="button" id="btnRepLangEn" class="btn btn-sm btn-lang" title="Preview & Print in English">🇬🇧 English</button>
+            <button type="button" id="btnRepLangAr" class="btn btn-sm btn-lang active" title="عرض وطباعة باللغة العربية">عربي</button>
+            <button type="button" id="btnRepLangEn" class="btn btn-sm btn-lang" title="Preview & Print in English">English</button>
           </div>
           <button id="btnCloseReplenishmentModal" class="btn-close">✕</button>
         </div>
@@ -1891,9 +1891,15 @@
               <input type="checkbox" id="chkCloudRemember" checked />
               <span>تذكّر المعرّف على هذا الجهاز</span>
             </label>
-            <div class="modal-btn-row" style="margin-top: 8px;">
+            <div class="modal-btn-row" style="margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap;">
               <button type="button" id="btnConnectCloudAccount" class="btn btn-primary" style="flex: 1;">
-                🔒 حفظ وتثبيت القفل المحلي
+                🔒 حفظ وتفعيل القفل المحلي
+              </button>
+              <button type="button" id="btnLockAppNow" class="btn btn-secondary hidden">
+                قفل الشاشة الآن
+              </button>
+              <button type="button" id="btnDisableLocalPin" class="btn btn-outline hidden" style="color: #dc2626; border-color: #fca5a5;">
+                إلغاء القفل
               </button>
             </div>
             <div id="cloudSyncStatusBadge" class="hint-badge" style="margin-top: 8px; text-align: center;">
@@ -1912,8 +1918,8 @@
         <h3 id="voucherModalHeaderTitle" style="margin: 0;">🧾 سند استلام نقدية وتصفية فواتير (Petty Cash)</h3>
         <div style="display: flex; align-items: center; gap: 10px;">
           <div class="dispatch-lang-switch no-print" role="group" aria-label="Voucher Language Selector">
-            <button type="button" id="btnVoucherLangAr" class="btn btn-sm btn-lang active" title="عرض وطباعة باللغة العربية">🇸🇦 عربي</button>
-            <button type="button" id="btnVoucherLangEn" class="btn btn-sm btn-lang" title="Preview & Print in English">🇬🇧 English</button>
+            <button type="button" id="btnVoucherLangAr" class="btn btn-sm btn-lang active" title="عرض وطباعة باللغة العربية">عربي</button>
+            <button type="button" id="btnVoucherLangEn" class="btn btn-sm btn-lang" title="Preview & Print in English">English</button>
           </div>
           <button id="btnCloseVoucherModal" class="btn-close">✕</button>
         </div>
@@ -2454,9 +2460,26 @@
     </div>
   </div>
 
+  <!-- Enforced Local PIN Lock Screen Overlay (Hidden unless user enabled a Local PIN) -->
+  <div id="pinLockOverlay" class="modal-overlay pin-lock-overlay hidden no-print" role="dialog" aria-modal="true" aria-label="شاشة القفل المحلي برمز PIN">
+    <div class="modal-card erp-dialog pin-lock-card">
+      <div class="pin-lock-brand">
+        <img src="assets/heliopolis-logo-transparent.png" alt="HELIOPOLIS ELECTRICITY, TRADING & CONTRACTING CO. LLC." class="pin-lock-logo" />
+        <h3 class="erp-dialog-title">النظام مقفل برمز PIN محلي</h3>
+        <p id="pinLockAccountLabel" class="erp-dialog-subtitle">الحساب المحمي</p>
+      </div>
+      <div class="pin-lock-body">
+        <label for="pinLockInput" class="erp-field-sublabel">أدخل رمز PIN للمتابعة</label>
+        <input type="password" id="pinLockInput" inputmode="numeric" maxlength="6" class="input-control pin-lock-input" placeholder="••••" autocomplete="off" />
+        <p id="pinLockErrorMsg" class="pin-lock-error hidden" role="alert"></p>
+        <button type="button" id="btnUnlockPinSubmit" class="erp-btn-submit" style="width: 100%; margin-top: 12px;">فتح النظام</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toastContainer" class="toast-container no-print"></div>
 
-  <script src="app.js?v=20261208_erp_clean"></script>
+  <script src="app.js?v=20261208_audit_hardened"></script>
 </body>
 </html>

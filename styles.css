@@ -1494,11 +1494,34 @@ body.dark-mode .modal-box {
 }
 
 .btn-close {
-  background: transparent;
-  border: none;
-  color: #fff;
-  font-size: 1.2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
   cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-close:hover {
+  background: #dc2626;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+.calc-header .btn-close {
+  width: 28px;
+  height: 28px;
+  font-size: 0.9rem;
 }
 
 .modal-body {
@@ -4340,9 +4363,10 @@ body,
   border-radius: var(--radius-md);
   margin: 12px 24px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
   box-shadow: 0 4px 14px rgba(249, 115, 22, 0.16);
   font-family: 'Cairo', sans-serif;
   animation: fadeInDown 0.3s ease;
@@ -4351,23 +4375,26 @@ body,
 .backup-reminder-banner .br-content {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+  flex: 1 1 260px;
+  min-width: 0;
 }
 
 .backup-reminder-banner .br-icon {
-  font-size: 2rem;
+  font-size: 1.9rem;
   line-height: 1;
+  flex-shrink: 0;
 }
 
 .backup-reminder-banner strong {
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   display: block;
   margin-bottom: 2px;
 }
 
 .backup-reminder-banner p {
   margin: 0;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   color: #7c2d12;
 }
 
@@ -4375,6 +4402,28 @@ body,
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .backup-reminder-banner {
+    margin: 10px 12px;
+    padding: 12px 14px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .backup-reminder-banner .br-content {
+    flex: none;
+    align-items: flex-start;
+  }
+  .backup-reminder-banner .br-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .backup-reminder-banner .br-actions .btn-primary {
+    flex: 1;
+    justify-content: center;
+  }
 }
 
 .backup-reminder-banner .btn-close-sm {
@@ -5952,6 +6001,74 @@ body.dark-mode .erp-btn-submit {
 
 body.dark-mode .erp-btn-submit:hover {
   background: #1d4ed8;
+}
+
+/* Eye-Comfort Mode Harmony for ERP Dialogs */
+body.eye-comfort .erp-dialog {
+  background: #fdfaf4 !important;
+  border-color: #d6cbb9 !important;
+}
+
+body.eye-comfort .erp-dialog-header,
+body.eye-comfort .erp-dialog-footer {
+  background: #f5efe3;
+  border-color: #d6cbb9;
+}
+
+body.eye-comfort .erp-choice {
+  background: #fdfaf4;
+  border-color: #d6cbb9;
+}
+
+/* Enforced Local PIN Lock Screen Overlay */
+.pin-lock-overlay {
+  z-index: 9999 !important;
+  background: rgba(15, 23, 42, 0.92) !important;
+  backdrop-filter: blur(8px);
+}
+
+.pin-lock-card {
+  max-width: 400px !important;
+  width: 92% !important;
+  padding: 26px 24px !important;
+}
+
+.pin-lock-brand {
+  text-align: center;
+  margin-bottom: 18px;
+}
+
+.pin-lock-logo {
+  height: 52px;
+  width: auto;
+  object-fit: contain;
+  margin-bottom: 10px;
+}
+
+.pin-lock-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pin-lock-input {
+  text-align: center;
+  letter-spacing: 8px;
+  font-size: 1.45rem !important;
+  font-weight: 800;
+  padding: 10px 14px !important;
+}
+
+.pin-lock-error {
+  margin: 4px 0 0;
+  color: #dc2626;
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+body.dark-mode .pin-lock-error {
+  color: #fca5a5;
 }
 
 @media (max-width: 560px) {

@@ -1,13 +1,14 @@
 // Service Worker for Daily Petty Cash Manager
 // Network-First with Cache Fallback and Automatic Cache Update for True Offline Support
-const CACHE_NAME = 'petty-cash-v24-chronological-and-erp-dialogs';
+const CACHE_NAME = 'petty-cash-v25-security-csp-offline-hardening';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './manifest.json',
-  './assets/heliopolis-logo-transparent.png'
+  './assets/heliopolis-logo-transparent.png',
+  './assets/heliopolis-white-logo.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -32,29 +33,48 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
-  // Network-First Strategy
+  let reqUrl;
+  try {
+    reqUrl = new URL(event.request.url);
+  } catch (e) {
+    return;
+  }
+  if (reqUrl.protocol !== 'http:' && reqUrl.protocol !== 'https:') return;
+
+  const isSameOrigin = reqUrl.origin === self.location.origin;
+
+  // Network-First Strategy with query-string-resilient offline fallback
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
-        // Cache successful GET responses
-        if (networkResponse && networkResponse.status === 200) {
+        if (isSameOrigin && networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
           const responseClone = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseClone);
+            cache.put(event.request, responseClone).catch(() => {});
           });
         }
         return networkResponse;
       })
-      .catch(() => {
-        // When offline, fallback immediately to cache
-        return caches.match(event.request).then((cachedResponse) => {
-          if (cachedResponse) {
-            return cachedResponse;
-          }
-          // If HTML navigation, return cached index.html
-          if (event.request.headers.get('accept')?.includes('text/html')) {
-            return caches.match('./index.html') || caches.match('./');
-          }
+      .catch(async () => {
+        // Match exact request first, then ignore cache-busting query string (?v=...)
+        const exactMatch = await caches.match(event.request);
+        if (exactMatch) return exactMatch;
+
+        if (isSameOrigin) {
+          const ignoreSearchMatch = await caches.match(event.request, { ignoreSearch: true });
+          if (ignoreSearchMatch) return ignoreSearchMatch;
+        }
+
+        // For HTML document navigation, fallback safely to cached shell
+        if (event.request.mode === 'navigate' || event.request.headers.get('accept')?.includes('text/html')) {
+          const htmlFallback = (await caches.match('./index.html')) || (await caches.match('./'));
+          if (htmlFallback) return htmlFallback;
+        }
+
+        return new Response('Offline — asset unavailable in local cache', {
+          status: 503,
+          statusText: 'Service Unavailable',
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' }
         });
       })
   );
