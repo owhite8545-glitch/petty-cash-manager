@@ -287,7 +287,9 @@ function performUndo() {
   try {
     state.data = JSON.parse(prevJson);
     saveState(true);
-    renderAll();
+    if (typeof document !== 'undefined') {
+      renderAll();
+    }
     showToast('تم التراجع عن آخر تعديل بنجاح ↩️');
   } catch (err) {
     console.error('Failed to undo:', err);
@@ -471,6 +473,7 @@ function getPersonDisplayName(person) {
 
 let activeToastTimer = null;
 function showToast(msg) {
+  if (typeof document === 'undefined') return;
   const container = document.getElementById('toastContainer');
   if (!container) return;
   container.innerHTML = '';
@@ -543,6 +546,128 @@ function unarchivePerson(personId) {
   saveState();
   renderAll();
   return true;
+}
+
+function getPersonHistoryStats(personId) {
+  let entryCount = 0;
+  let cashCents = 0;
+  let invCents = 0;
+  let retCents = 0;
+  for (const dayObj of Object.values(state.data.entries || {})) {
+    if (dayObj && dayObj[personId]) {
+      const e = dayObj[personId];
+      const cC = toCents(e.cash);
+      const iC = toCents(e.invoice);
+      const rC = toCents(e.returnedCash);
+      const hasNote = !!(e.note && String(e.note).trim() !== '');
+      if (cC > 0 || iC > 0 || rC > 0 || hasNote) {
+        entryCount++;
+        cashCents += cC;
+        invCents += iC;
+        retCents += rC;
+      }
+    }
+  }
+  return {
+    entryCount,
+    totalCash: fromCents(cashCents),
+    totalInvoice: fromCents(invCents),
+    totalReturned: fromCents(retCents)
+  };
+}
+
+function deletePersonPermanently(personId, removeEntries = false) {
+  const p = (state.data.people || []).find(item => item.id === personId);
+  if (!p) return null;
+
+  const stats = getPersonHistoryStats(personId);
+  if (stats.entryCount > 0 && !removeEntries) {
+    throw new Error('لا يمكن حذف شخص لديه حركات مالية دون تأكيد مسح حركاته أو استخدام خيار الأرشفة.');
+  }
+
+  const deletedName = getPersonDisplayName(p);
+
+  if (removeEntries && state.data.entries) {
+    for (const [dateKey, dayObj] of Object.entries(state.data.entries)) {
+      if (dayObj && Object.prototype.hasOwnProperty.call(dayObj, personId)) {
+        delete dayObj[personId];
+        if (Object.keys(dayObj).length === 0) {
+          delete state.data.entries[dateKey];
+        }
+      }
+    }
+  }
+
+  state.data.people = (state.data.people || []).filter(item => item.id !== personId);
+  if (state.selectedPersonId === personId) {
+    state.selectedPersonId = state.data.people[0]?.id || null;
+  }
+  if (state.voucherPersonId === personId) {
+    state.voucherPersonId = state.data.people[0]?.id || null;
+  }
+  renumberPeople();
+  saveState();
+  if (typeof document !== 'undefined') {
+    renderAll();
+  }
+  return { deletedName, removedEntriesCount: stats.entryCount };
+}
+
+function openDeletePersonModal(personId) {
+  if (typeof document === 'undefined') return;
+  const p = (state.data.people || []).find(item => item.id === personId);
+  if (!p) return;
+
+  state.pendingDeletePersonId = personId;
+  const modal = document.getElementById('deletePersonModal');
+  if (!modal) return;
+
+  const stats = getPersonHistoryStats(personId);
+  const dispName = getPersonDisplayName(p);
+  const roleLabel = p.role === 'staff' ? 'ستاف' : 'سائق';
+
+  const subEl = document.getElementById('delPersonModalSubtitle');
+  if (subEl) subEl.textContent = `${dispName} (#${p.num}) — ${roleLabel}${p.meta ? ` • ${p.meta}` : ''}`;
+
+  const emptyBox = document.getElementById('delPersonEmptyBox');
+  const histBox = document.getElementById('delPersonHistoryBox');
+  const statsEl = document.getElementById('delPersonStatsSummary');
+  const chkConfirm = document.getElementById('chkConfirmHardDeletePerson');
+  const btnArch = document.getElementById('btnDelPersonArchive');
+  const btnDel = document.getElementById('btnDelPersonConfirmDelete');
+
+  if (chkConfirm) chkConfirm.checked = false;
+
+  if (stats.entryCount === 0) {
+    emptyBox?.classList.remove('hidden');
+    histBox?.classList.add('hidden');
+    btnArch?.classList.add('hidden');
+    if (btnDel) {
+      btnDel.disabled = false;
+      btnDel.textContent = 'حذف الشخص نهائياً';
+    }
+  } else {
+    emptyBox?.classList.add('hidden');
+    histBox?.classList.remove('hidden');
+    if (statsEl) {
+      statsEl.textContent = `عدد الأيام/الحركات المسجلة: ${stats.entryCount} | إجمالي السلف: ${formatNumber(stats.totalCash)} ر.ق | الفواتير: ${formatNumber(stats.totalInvoice)} ر.ق${stats.totalReturned > 0 ? ` | مرتجع: ${formatNumber(stats.totalReturned)} ر.ق` : ''}`;
+    }
+    if (btnArch) {
+      btnArch.classList.toggle('hidden', !!p.archived);
+    }
+    if (btnDel) {
+      btnDel.disabled = true;
+      btnDel.textContent = 'حذف نهائي مع مسح حركاته';
+    }
+  }
+
+  modal.classList.remove('hidden');
+}
+
+function closeDeletePersonModal() {
+  if (typeof document === 'undefined') return;
+  state.pendingDeletePersonId = null;
+  document.getElementById('deletePersonModal')?.classList.add('hidden');
 }
 
 function deleteSafeInvoice(invoiceId, reason = 'حذف يدوي بواسطة المستخدم') {
@@ -1604,11 +1729,12 @@ function renderDailyTable() {
         ${getSettlementBadgeHtml(monthTotals.cash, monthTotals.invoice, monthTotals.returnedCash)}
       </td>
       <td class="no-print">
-        <div style="display:flex; gap:5px;">
+        <div style="display:flex; gap:5px; align-items:center;">
           <button type="button" class="btn btn-sm btn-outline" data-open-person="${person.id}">
             📄 فتح صفحته
           </button>
           ${showExt ? `<button type="button" class="btn btn-sm btn-outline" data-open-voucher="${person.id}" title="سند توقيع">🧾</button>` : ''}
+          <button type="button" class="btn btn-sm btn-danger-outline" data-del-person="${person.id}" title="حذف أو أرشفة هذا الشخص" aria-label="حذف أو أرشفة الشخص">🗑️</button>
         </div>
       </td>
     `;
@@ -1780,6 +1906,13 @@ function renderDailyTable() {
     btn.addEventListener('click', () => {
       const pid = btn.getAttribute('data-open-voucher');
       openVoucherModal(pid);
+    });
+  });
+
+  tbody.querySelectorAll('[data-del-person]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const pid = btn.getAttribute('data-del-person');
+      openDeletePersonModal(pid);
     });
   });
 
@@ -2962,17 +3095,19 @@ function renderPeopleManagementTab() {
       actionButtonsHtml = `
         <button type="button" class="btn btn-sm btn-outline" data-open-person="${p.id}" title="فتح كشف حساب هذا الشخص">📄 صفحته</button>
         <button type="button" class="btn btn-sm btn-primary" data-unarchive-person="${p.id}" title="إلغاء الأرشفة واستعادة نشاطه في التسجيل اليومي">🔄 استعادة</button>
+        <button type="button" class="btn btn-sm btn-danger-outline" data-del-person="${p.id}" title="حذف هذا الشخص نهائياً">🗑️ حذف</button>
       `;
     } else if (hasHistory) {
       actionButtonsHtml = `
         <button type="button" class="btn btn-sm btn-outline" data-open-person="${p.id}" title="فتح صفحة هذا الشخص">📄 صفحته</button>
         <button type="button" class="btn btn-sm btn-outline text-amber" data-archive-person="${p.id}" title="أرشفة هذا الشخص مع الحفاظ التام على سجلاته ومعاملاته المالية">📦 أرشفة</button>
+        <button type="button" class="btn btn-sm btn-danger-outline" data-del-person="${p.id}" title="حذف أو أرشفة هذا الشخص">🗑️ حذف</button>
       `;
     } else {
       actionButtonsHtml = `
         <button type="button" class="btn btn-sm btn-outline" data-open-person="${p.id}" title="فتح صفحة هذا الشخص">📄 صفحته</button>
         <button type="button" class="btn btn-sm btn-outline text-amber" data-archive-person="${p.id}" title="أرشفة هذا الشخص">📦 أرشفة</button>
-        <button type="button" class="btn btn-sm btn-danger-outline" data-del-person="${p.id}" title="حذف الخانة الفارغة نهائياً">🗑️</button>
+        <button type="button" class="btn btn-sm btn-danger-outline" data-del-person="${p.id}" title="حذف هذا الشخص نهائياً">🗑️ حذف</button>
       `;
     }
 
@@ -3092,35 +3227,11 @@ function renderPeopleManagementTab() {
     });
   });
 
-  // Permanent Delete (Allowed ONLY if person has ZERO historical transactions)
+  // Smart Safe Delete / Archive Modal Trigger
   tbody.querySelectorAll('[data-del-person]').forEach(btn => {
     btn.addEventListener('click', () => {
       const pid = btn.getAttribute('data-del-person');
-      const p = state.data.people.find(item => item.id === pid);
-      if (!p) return;
-
-      if (hasPersonAnyEntryInHistory(pid)) {
-        alert(
-          `⚠️ لا يمكن حذف "${getPersonDisplayName(p)}" نهائياً لوجود سجلات مالية مسجلة باسمه.\n\n` +
-          `تم توجيهك لخيار الأرشفة (📦) للاحتفاظ بسلامة السجلات والمطابقة المالية التاريخية.`
-        );
-        p.archived = true;
-        p.archivedAt = new Date().toISOString();
-        saveState();
-        renderAll();
-        return;
-      }
-
-      if (confirm(`هل تريد حذف الخانة الفارغة "${getPersonDisplayName(p)}" نهائياً؟`)) {
-        state.data.people = state.data.people.filter(item => item.id !== pid);
-        if (state.selectedPersonId === pid) {
-          state.selectedPersonId = state.data.people[0]?.id || null;
-        }
-        renumberPeople();
-        saveState();
-        renderAll();
-        showToast('تم حذف الخانة بنجاح');
-      }
+      openDeletePersonModal(pid);
     });
   });
 }
@@ -9231,13 +9342,58 @@ function bindEvents() {
   });
 
   // Consistent UX: clicking the dark backdrop closes any standard modal (except the PIN Lock screen)
-  ['backupModal', 'cloudSyncModal', 'moveDistModal', 'replenishmentModal', 'voucherModal'].forEach(modalId => {
+  ['backupModal', 'cloudSyncModal', 'moveDistModal', 'replenishmentModal', 'voucherModal', 'deletePersonModal'].forEach(modalId => {
     document.getElementById(modalId)?.addEventListener('click', (e) => {
       if (e.target.id === modalId) {
         e.target.classList.add('hidden');
         e.target.classList.remove('active');
+        if (modalId === 'deletePersonModal') state.pendingDeletePersonId = null;
       }
     });
+  });
+
+  // Smart Delete / Archive Person Modal Controls (Accessible from Tab 1, Tab 4 & Tab 6)
+  document.getElementById('btnDeleteCurrentPerson')?.addEventListener('click', () => {
+    if (state.selectedPersonId) {
+      openDeletePersonModal(state.selectedPersonId);
+    }
+  });
+  document.getElementById('btnCloseDeletePersonModal')?.addEventListener('click', closeDeletePersonModal);
+  document.getElementById('btnCancelDeletePersonModal')?.addEventListener('click', closeDeletePersonModal);
+  document.getElementById('chkConfirmHardDeletePerson')?.addEventListener('change', (e) => {
+    const btnDel = document.getElementById('btnDelPersonConfirmDelete');
+    if (btnDel) btnDel.disabled = !e.target.checked;
+  });
+  document.getElementById('btnDelPersonArchive')?.addEventListener('click', () => {
+    const pid = state.pendingDeletePersonId;
+    if (!pid) return;
+    const p = (state.data.people || []).find(item => item.id === pid);
+    const dispName = p ? getPersonDisplayName(p) : '';
+    archivePerson(pid);
+    closeDeletePersonModal();
+    showToast(`تمت أرشفة وإخفاء "${dispName}" بنجاح مع حفظ كل سجلاته 📦`);
+  });
+  document.getElementById('btnDelPersonConfirmDelete')?.addEventListener('click', () => {
+    const pid = state.pendingDeletePersonId;
+    if (!pid) return;
+    const stats = getPersonHistoryStats(pid);
+    const removeEntries = stats.entryCount > 0;
+    if (removeEntries && !document.getElementById('chkConfirmHardDeletePerson')?.checked) {
+      return;
+    }
+    try {
+      const res = deletePersonPermanently(pid, removeEntries);
+      closeDeletePersonModal();
+      if (res) {
+        showToast(
+          res.removedEntriesCount > 0
+            ? `تم حذف "${res.deletedName}" و(${res.removedEntriesCount}) حركة نهائياً — يمكنك التراجع بزر ↩️ تراجع`
+            : `تم حذف "${res.deletedName}" من القائمة نهائياً ✓`
+        );
+      }
+    } catch (err) {
+      alert(err.message);
+    }
   });
 
   // Prevent accidental mouse-wheel value changes on focused number inputs
@@ -10763,6 +10919,9 @@ if (typeof module !== 'undefined' && module.exports) {
     hasPersonAnyEntryInHistory,
     archivePerson,
     unarchivePerson,
+    getPersonHistoryStats,
+    deletePersonPermanently,
+    performUndo,
     deleteSafeInvoice,
     reverseSafeInvoice,
     rollbackPreRestore,

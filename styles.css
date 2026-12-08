@@ -6071,6 +6071,137 @@ body.dark-mode .pin-lock-error {
   color: #fca5a5;
 }
 
+/* Smart Delete / Archive Person ERP Modal */
+.del-person-notice {
+  border-radius: 6px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border: 1px solid #cbd5e1;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.del-person-notice strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.95rem;
+}
+
+.del-person-notice p {
+  margin: 0;
+}
+
+.del-person-safe {
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.del-person-warn {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.del-person-stats {
+  margin-top: 6px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #78350f;
+}
+
+.del-person-option-card {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 11px 14px;
+  margin-bottom: 10px;
+  background: #f8fafc;
+}
+
+.del-person-option-danger {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.del-person-opt-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin-bottom: 4px;
+}
+
+.del-person-option-danger .del-person-opt-title {
+  color: #991b1b;
+}
+
+.del-person-opt-desc {
+  margin: 0;
+  font-size: 0.84rem;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.erp-btn-danger {
+  min-width: 124px;
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 6px;
+  border: 1px solid #b91c1c;
+  background: #dc2626;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.erp-btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.erp-btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+body.dark-mode .del-person-safe {
+  background: rgba(20, 83, 45, 0.35);
+  border-color: #15803d;
+  color: #bbf7d0;
+}
+
+body.dark-mode .del-person-warn {
+  background: rgba(120, 53, 15, 0.35);
+  border-color: #d97706;
+  color: #fde68a;
+}
+
+body.dark-mode .del-person-stats {
+  color: #fcd34d;
+}
+
+body.dark-mode .del-person-option-card {
+  background: #1e293b;
+  border-color: #334155;
+}
+
+body.dark-mode .del-person-option-danger {
+  background: rgba(127, 29, 29, 0.28);
+  border-color: #991b1b;
+}
+
+body.dark-mode .del-person-opt-title {
+  color: #f1f5f9;
+}
+
+body.dark-mode .del-person-option-danger .del-person-opt-title {
+  color: #fca5a5;
+}
+
+body.dark-mode .del-person-opt-desc {
+  color: #cbd5e1;
+}
+
 @media (max-width: 560px) {
   .erp-form-row {
     grid-template-columns: 1fr;

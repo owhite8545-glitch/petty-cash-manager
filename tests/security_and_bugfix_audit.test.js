@@ -146,6 +146,62 @@ runTest('[Test 8] Deployment, HSTS, Service Worker offline fallback, PWA manifes
   assert(appJsSource.includes("window.open(waUrl, '_blank', 'noopener,noreferrer')"), 'window.open must include noopener,noreferrer');
 });
 
+runTest('[Test 9] deletePersonPermanently safely deletes empty person and supports instant Undo recovery', () => {
+  const data = app.createCleanData();
+  data.people = [
+    { id: 'p_keep', num: 1, name: 'جعفر', role: 'staff', meta: '', archived: false },
+    { id: 'p_empty', num: 2, name: 'اسم مضاف بالغلط', role: 'driver', meta: '', archived: false }
+  ];
+  app.state.data = data;
+  app.saveState(true);
+
+  const stats = app.getPersonHistoryStats('p_empty');
+  assert.strictEqual(stats.entryCount, 0);
+
+  const res = app.deletePersonPermanently('p_empty', false);
+  assert.strictEqual(res.deletedName, 'اسم مضاف بالغلط');
+  assert.strictEqual(app.state.data.people.length, 1);
+
+  // Undo must restore deleted person
+  app.performUndo();
+  assert.strictEqual(app.state.data.people.length, 2);
+  assert(app.state.data.people.some(p => p.id === 'p_empty'), 'Undo must restore deleted empty person');
+});
+
+runTest('[Test 10] deletePersonPermanently guards persons with history unless removeEntries=true, cleans orphan entries & supports Undo', () => {
+  const data = app.createCleanData();
+  data.people = [
+    { id: 'p_1', num: 1, name: 'جعفر', role: 'staff', meta: '', archived: false },
+    { id: 'p_hist', num: 2, name: 'سائق تجريبي', role: 'driver', meta: 'سيارة 5', archived: false }
+  ];
+  data.entries['2026-11-12'] = {
+    p_hist: { cash: 1500, invoice: 500, returnedCash: 200, note: 'سلفة تجريبية' }
+  };
+  app.state.data = data;
+  app.saveState(true);
+
+  const stats = app.getPersonHistoryStats('p_hist');
+  assert.strictEqual(stats.entryCount, 1);
+  assert.strictEqual(stats.totalCash, 1500);
+  assert.strictEqual(stats.totalInvoice, 500);
+  assert.strictEqual(stats.totalReturned, 200);
+
+  // Without explicit removeEntries=true, must refuse
+  assert.throws(() => app.deletePersonPermanently('p_hist', false), /لا يمكن حذف شخص لديه حركات مالية/);
+  assert.strictEqual(app.state.data.people.length, 2);
+
+  // With explicit removeEntries=true, removes person AND cleans orphan entries
+  const res = app.deletePersonPermanently('p_hist', true);
+  assert.strictEqual(res.removedEntriesCount, 1);
+  assert.strictEqual(app.state.data.people.length, 1);
+  assert.strictEqual(app.state.data.entries['2026-11-12'], undefined, 'Orphan empty date entry must be cleaned');
+
+  // Undo restores BOTH person and exact historical entry
+  app.performUndo();
+  assert.strictEqual(app.state.data.people.length, 2);
+  assert.strictEqual(app.state.data.entries['2026-11-12'].p_hist.cash, 1500);
+});
+
 console.log('\n================================================================');
 console.log(`🏁 SECURITY & BUGFIX REGRESSION RESULTS: ${passed} / ${passed + failed} TESTS PASSED`);
 console.log('================================================================');

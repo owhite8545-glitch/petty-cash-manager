@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet">
   <meta name="theme-color" content="#1e3a8a" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=20261208_audit_hardened" />
+  <link rel="stylesheet" href="styles.css?v=20261208_delete_person" />
 </head>
 <body class="senior-friendly">
   <!-- Dedicated Official Corporate Bilingual Print Mount (Renders pure AR/EN ERP statements) -->
@@ -738,6 +738,9 @@
                 </button>
                 <button id="btnOpenVoucherModal" class="btn btn-outline">
                   🧾 سند توقيع
+                </button>
+                <button type="button" id="btnDeleteCurrentPerson" class="btn btn-danger-outline" title="حذف أو أرشفة هذا الشخص">
+                  🗑️ حذف / أرشفة
                 </button>
               </div>
             </div>
@@ -2460,6 +2463,55 @@
     </div>
   </div>
 
+  <!-- Smart Safe Delete / Archive Person Modal -->
+  <div id="deletePersonModal" class="modal-overlay hidden no-print" role="dialog" aria-labelledby="deletePersonModalTitle" aria-modal="true">
+    <div class="modal-card erp-dialog" style="max-width: 600px; width: 95%;">
+      <div class="erp-dialog-header">
+        <div>
+          <h3 id="deletePersonModalTitle" class="erp-dialog-title">حذف أو إخفاء شخص من القائمة</h3>
+          <p id="delPersonModalSubtitle" class="erp-dialog-subtitle">-</p>
+        </div>
+        <button type="button" id="btnCloseDeletePersonModal" class="modal-close-btn erp-dialog-close" aria-label="إغلاق">✕</button>
+      </div>
+
+      <div class="erp-dialog-body" style="padding-top: 14px; padding-bottom: 14px;">
+        <!-- Shown when person has ZERO financial transactions -->
+        <div id="delPersonEmptyBox" class="del-person-notice del-person-safe hidden">
+          <strong>يمكن حذف هذا الشخص نهائياً بأمان</strong>
+          <p>لا توجد أي مبالغ أو فواتير أو ملاحظات مسجلة لهذا الشخص في السجل، ولن يؤثر حذفه على أي مطابقة مالية.</p>
+        </div>
+
+        <!-- Shown when person HAS financial transactions -->
+        <div id="delPersonHistoryBox" class="hidden">
+          <div class="del-person-notice del-person-warn">
+            <strong>تنبيه محاسبي: هذا الشخص مسجّل له حركات مالية</strong>
+            <div id="delPersonStatsSummary" class="del-person-stats"></div>
+          </div>
+
+          <div class="del-person-option-card">
+            <div class="del-person-opt-title">1. الأرشفة والإخفاء من اليومية (الموصى به لحماية الحسابات)</div>
+            <p class="del-person-opt-desc">يخفي الشخص من شاشة التسجيل اليومي والقوائم الجديدة مع الاحتفاظ التام بكل معاملاته وفواتيره السابقة في التقارير الشهرية والمطابقة (ويمكن استعادته في أي وقت).</p>
+          </div>
+
+          <div class="del-person-option-card del-person-option-danger">
+            <div class="del-person-opt-title">2. الحذف النهائي الكامل مع مسح حركاته</div>
+            <p class="del-person-opt-desc">استخدم هذا الخيار فقط إذا تم إضافة الشخص أو حركاته عن طريق الخطأ. سيؤدي ذلك إلى مسح اسمه وجميع حركاته المالية (ويمكن التراجع فوراً بزر «↩️ تراجع» من أعلى الصفحة).</p>
+            <label class="erp-check" style="margin-top: 8px;">
+              <input type="checkbox" id="chkConfirmHardDeletePerson" />
+              <span>أؤكد رغبتي في الحذف النهائي لهذا الشخص ومسح جميع حركاته</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="erp-dialog-footer" style="flex-wrap: wrap;">
+        <button type="button" id="btnCancelDeletePersonModal" class="erp-btn-cancel">إلغاء</button>
+        <button type="button" id="btnDelPersonArchive" class="erp-btn-submit hidden">أرشفة وإخفاء (آمن)</button>
+        <button type="button" id="btnDelPersonConfirmDelete" class="erp-btn-danger">حذف نهائي</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Enforced Local PIN Lock Screen Overlay (Hidden unless user enabled a Local PIN) -->
   <div id="pinLockOverlay" class="modal-overlay pin-lock-overlay hidden no-print" role="dialog" aria-modal="true" aria-label="شاشة القفل المحلي برمز PIN">
     <div class="modal-card erp-dialog pin-lock-card">
@@ -2480,6 +2532,6 @@
   <!-- Toast Notification -->
   <div id="toastContainer" class="toast-container no-print"></div>
 
-  <script src="app.js?v=20261208_audit_hardened"></script>
+  <script src="app.js?v=20261208_delete_person"></script>
 </body>
 </html>
