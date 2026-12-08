@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet">
   <meta name="theme-color" content="#1e3a8a" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=20261207_bilingual_print" />
+  <link rel="stylesheet" href="styles.css?v=20261208_erp_clean" />
 </head>
 <body class="senior-friendly">
   <!-- Dedicated Official Corporate Bilingual Print Mount (Renders pure AR/EN ERP statements) -->
@@ -1580,6 +1580,12 @@
                 <option value="m-12">شهر 12 - ديسمبر</option>
               </optgroup>
             </select>
+
+            <label for="tankerSortOrder" id="lblTankerSortOrder" style="font-weight: 700; color: var(--text-color); margin-inline-start: 8px;">الترتيب:</label>
+            <select id="tankerSortOrder" class="select-control" style="font-size: 0.95rem; padding: 6px 12px; min-width: 175px;">
+              <option value="asc" selected>من أول الشهر (1 ← 30)</option>
+              <option value="desc">من آخر الشهر (30 ← 1)</option>
+            </select>
           </div>
 
           <div style="display: flex; align-items: center; gap: 8px;">
@@ -2171,60 +2177,77 @@
   </div>
 
   <!-- Tanker Print Customization Modal -->
-  <div id="tankerPrintCustomModal" class="modal-overlay hidden" role="dialog" aria-labelledby="tankerPrintCustomModalTitle" aria-modal="true">
-    <div class="modal-card" style="max-width: 680px; width: 95%; background: var(--bg-card); border: 1px solid var(--border-color); box-shadow: var(--shadow-lg);">
-      <div class="modal-header">
-        <h3 id="tankerPrintCustomModalTitle">🖨️ تخصيص وإعدادات طباعة كشف السولار</h3>
-        <button type="button" id="btnCloseTankerPrintModal" class="modal-close-btn" aria-label="إغلاق">✕</button>
+  <div id="tankerPrintCustomModal" class="modal-overlay hidden no-print" role="dialog" aria-labelledby="tankerPrintCustomModalTitle" aria-modal="true">
+    <div class="modal-card erp-dialog" style="max-width: 660px; width: 95%;">
+      <div class="erp-dialog-header">
+        <div>
+          <h3 id="tankerPrintCustomModalTitle" class="erp-dialog-title">تخصيص وإعدادات طباعة كشف السولار</h3>
+          <p class="erp-dialog-subtitle">تحديد اللغة، الترتيب الزمني، نطاق المشروع والفترة قبل الطباعة</p>
+        </div>
+        <button type="button" id="btnCloseTankerPrintModal" class="modal-close-btn erp-dialog-close" aria-label="إغلاق">✕</button>
       </div>
-      <div class="modal-body" style="padding: 16px; max-height: 80vh; overflow-y: auto;">
-        
-        <!-- SECTION 1: Page Orientation & Language -->
-        <div style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border-color); margin-bottom: 14px;">
-          <strong style="color: var(--text-color); font-size: 0.95rem; display: block; margin-bottom: 8px;">📄 1. اتجاه الصفحة واللغة المطبوعة:</strong>
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-            <div>
-              <label style="font-size: 0.85rem; font-weight: 700; color: var(--text-muted); display: block; margin-bottom: 4px;">اتجاه الورقة (Page Orientation):</label>
-              <div style="display: flex; gap: 8px;">
-                <label class="radio-pill" style="flex: 1; padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.88rem; background: var(--bg-card);">
-                  <input type="radio" name="tankerPrintOrientation" value="landscape" checked />
-                  <span><strong>أفقي (بالعرض)</strong> <span style="font-size: 0.72rem; color: var(--success-color);">✓ موصى به</span></span>
-                </label>
-                <label class="radio-pill" style="flex: 1; padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.88rem; background: var(--bg-card);">
-                  <input type="radio" name="tankerPrintOrientation" value="portrait" />
-                  <span><strong>رأسي (بالطول)</strong></span>
-                </label>
-              </div>
-            </div>
-            <div>
-              <label style="font-size: 0.85rem; font-weight: 700; color: var(--text-muted); display: block; margin-bottom: 4px;">لغة التقرير المطبوع (Language):</label>
-              <div style="display: flex; gap: 8px;">
-                <label class="radio-pill" style="flex: 1; padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.88rem; background: var(--bg-card);">
-                  <input type="radio" name="tankerPrintLang" value="ar" checked />
-                  <span>العربية (Official AR)</span>
-                </label>
-                <label class="radio-pill" style="flex: 1; padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.88rem; background: var(--bg-card);">
-                  <input type="radio" name="tankerPrintLang" value="en" />
-                  <span>English (Official EN)</span>
-                </label>
-              </div>
+
+      <div class="erp-dialog-body">
+        <div class="erp-form-row">
+          <div class="erp-row-label">لغة الطباعة</div>
+          <div class="erp-row-control">
+            <div class="erp-choice-group">
+              <label class="erp-choice">
+                <input type="radio" name="tankerPrintLang" value="ar" checked />
+                <span>العربية</span>
+              </label>
+              <label class="erp-choice">
+                <input type="radio" name="tankerPrintLang" value="en" />
+                <span>English</span>
+              </label>
             </div>
           </div>
         </div>
 
-        <!-- SECTION 2: Scope & Project Filtering -->
-        <div style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border-color); margin-bottom: 14px;">
-          <strong style="color: var(--text-color); font-size: 0.95rem; display: block; margin-bottom: 8px;">🔍 2. نطاق البيانات والمشروع المطبوع:</strong>
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+        <div class="erp-form-row">
+          <div class="erp-row-label">ترتيب التواريخ</div>
+          <div class="erp-row-control">
+            <div class="erp-choice-group">
+              <label class="erp-choice">
+                <input type="radio" name="tankerPrintSortOrder" value="asc" checked />
+                <span>من أول الشهر (1 ← 30)</span>
+              </label>
+              <label class="erp-choice">
+                <input type="radio" name="tankerPrintSortOrder" value="desc" />
+                <span>من آخر الشهر (30 ← 1)</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="erp-form-row">
+          <div class="erp-row-label">اتجاه الورقة</div>
+          <div class="erp-row-control">
+            <div class="erp-choice-group">
+              <label class="erp-choice">
+                <input type="radio" name="tankerPrintOrientation" value="landscape" checked />
+                <span>أفقي عريض (A4)</span>
+              </label>
+              <label class="erp-choice">
+                <input type="radio" name="tankerPrintOrientation" value="portrait" />
+                <span>عمودي (A4)</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="erp-form-row">
+          <div class="erp-row-label">المشروع والفترة</div>
+          <div class="erp-row-control erp-two-cols">
             <div>
-              <label for="tankerPrintScopeProject" style="font-size: 0.85rem; font-weight: 700; color: var(--text-muted); display: block; margin-bottom: 4px;">المشروع المطبوع (Project Filter):</label>
-              <select id="tankerPrintScopeProject" class="select-control" style="width: 100%; font-size: 0.9rem;">
+              <label for="tankerPrintScopeProject" class="erp-field-sublabel">المشروع</label>
+              <select id="tankerPrintScopeProject" class="select-control erp-input">
                 <option value="all">كافة المشاريع والمواقع (تقرير شامل)</option>
               </select>
             </div>
             <div>
-              <label for="tankerPrintScopePeriod" style="font-size: 0.85rem; font-weight: 700; color: var(--text-muted); display: block; margin-bottom: 4px;">فترة التقرير (Period):</label>
-              <select id="tankerPrintScopePeriod" class="select-control" style="width: 100%; font-size: 0.9rem;">
+              <label for="tankerPrintScopePeriod" class="erp-field-sublabel">الفترة</label>
+              <select id="tankerPrintScopePeriod" class="select-control erp-input">
                 <option value="all" selected>سجل شامل (كافة الأوقات)</option>
                 <option value="year">كامل السنة الحالية (2026)</option>
                 <optgroup label="أشهر السنة (2026)">
@@ -2246,215 +2269,187 @@
           </div>
         </div>
 
-        <!-- SECTION 3: Columns Customization -->
-        <div style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border-color); margin-bottom: 14px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-            <strong style="color: var(--text-color); font-size: 0.95rem;">📊 3. تخصيص أعمدة الجدول المطبوعة (إظهار / إخفاء):</strong>
-            <span style="font-size: 0.8rem; color: var(--text-muted);">إلغاء الأعمدة غير المطلوبة يمنح الأعمدة الأخرى مساحة أوسع</span>
-          </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px;">
-            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;">
-              <input type="checkbox" id="chkPrintColDate" checked />
-              <span>تاريخ البون (Date)</span>
-            </label>
-            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;">
-              <input type="checkbox" id="chkPrintColProject" checked />
-              <span>اسم المشروع (Project)</span>
-            </label>
-            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;">
-              <input type="checkbox" id="chkPrintColLiters" checked />
-              <span>الكمية باللتر (Liters)</span>
-            </label>
-            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;">
-              <input type="checkbox" id="chkPrintColPrice" checked />
-              <span>سعر اللتر (Price/L)</span>
-            </label>
-            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;">
-              <input type="checkbox" id="chkPrintColAmount" checked />
-              <span>إجمالي المبلغ (Total)</span>
-            </label>
-            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;">
-              <input type="checkbox" id="chkPrintColInvoiceNo" checked />
-              <span>رقم الفاتورة (Invoice)</span>
-            </label>
-            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;">
-              <input type="checkbox" id="chkPrintColReceiver" checked />
-              <span>المستلم بالموقع (Receiver)</span>
-            </label>
-            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;">
-              <input type="checkbox" id="chkPrintColSupplier" checked />
-              <span>المورد / التانكر (Supplier)</span>
-            </label>
-          </div>
-        </div>
-
-        <!-- SECTION 4: Header, Tafqeet & Signatures Control -->
-        <div style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border-color); margin-bottom: 14px;">
-          <strong style="color: var(--text-color); font-size: 0.95rem; display: block; margin-bottom: 8px;">✍️ 4. ترويسة السند والاعتمادات الرسمية:</strong>
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px;">
-            <div>
-              <label for="tankerPrintVoucherRefInput" style="font-size: 0.85rem; font-weight: 700; color: var(--text-muted); display: block; margin-bottom: 4px;">رقم السند في الترويسة (Voucher Ref):</label>
-              <input type="text" id="tankerPrintVoucherRefInput" class="input-control" value="DSL-202611-001" style="width: 100%; font-size: 0.9rem;" />
-            </div>
-            <div>
-              <label for="tankerPrintCopyDestInput" style="font-size: 0.85rem; font-weight: 700; color: var(--text-muted); display: block; margin-bottom: 4px;">نسخة السند (Copy Destination):</label>
-              <input type="text" id="tankerPrintCopyDestInput" class="input-control" value="الأصل - قسم الحسابات والمشاريع" style="width: 100%; font-size: 0.9rem;" />
+        <div class="erp-form-row">
+          <div class="erp-row-label">مقاس وحجم الخط</div>
+          <div class="erp-row-control">
+            <div class="erp-choice-group">
+              <label class="erp-choice">
+                <input type="radio" name="tankerPrintScale" value="normal" checked />
+                <span>100% قياسي</span>
+              </label>
+              <label class="erp-choice">
+                <input type="radio" name="tankerPrintScale" value="compact" />
+                <span>85% مدمج</span>
+              </label>
+              <label class="erp-choice">
+                <input type="radio" name="tankerPrintScale" value="large" />
+                <span>115% كبير</span>
+              </label>
             </div>
           </div>
-          <div style="display: flex; gap: 16px; flex-wrap: wrap; margin-top: 6px;">
-            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;">
-              <input type="checkbox" id="chkPrintKpiStrip" checked />
-              <span>إظهار شريط كروت الملخص الإجمالي (KPI Summary)</span>
-            </label>
-            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;">
-              <input type="checkbox" id="chkPrintTafqeet" checked />
-              <span>كتابة إجمالي المبلغ بالحروف (Tafqeet Words)</span>
-            </label>
-            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;">
-              <input type="checkbox" id="chkPrintSignatures" checked />
-              <span>مربعات التوقيع الثلاثية + ختم الشركة الرسمي</span>
-            </label>
+        </div>
+
+        <div class="erp-form-row">
+          <div class="erp-row-label">أعمدة الجدول</div>
+          <div class="erp-row-control erp-checks-grid">
+            <label class="erp-check"><input type="checkbox" id="chkPrintColDate" checked /><span>التاريخ</span></label>
+            <label class="erp-check"><input type="checkbox" id="chkPrintColProject" checked /><span>اسم المشروع</span></label>
+            <label class="erp-check"><input type="checkbox" id="chkPrintColLiters" checked /><span>الكمية باللتر</span></label>
+            <label class="erp-check"><input type="checkbox" id="chkPrintColPrice" checked /><span>سعر اللتر</span></label>
+            <label class="erp-check"><input type="checkbox" id="chkPrintColAmount" checked /><span>إجمالي المبلغ</span></label>
+            <label class="erp-check"><input type="checkbox" id="chkPrintColInvoiceNo" checked /><span>رقم الفاتورة</span></label>
+            <label class="erp-check"><input type="checkbox" id="chkPrintColReceiver" checked /><span>المستلم بالموقع</span></label>
+            <label class="erp-check"><input type="checkbox" id="chkPrintColSupplier" checked /><span>المورد</span></label>
           </div>
         </div>
 
-        <!-- SECTION 5: Print Scale & Density -->
-        <div style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border-color);">
-          <strong style="color: var(--text-color); font-size: 0.95rem; display: block; margin-bottom: 6px;">📐 5. مقاس وحجم الخط للطباعة (Scale / Density):</strong>
-          <div style="display: flex; gap: 12px; flex-wrap: wrap;">
-            <label class="radio-pill" style="flex: 1; min-width: 140px; padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.85rem; background: var(--bg-card);">
-              <input type="radio" name="tankerPrintScale" value="normal" checked />
-              <span><strong>قياسي (Standard 100%)</strong></span>
-            </label>
-            <label class="radio-pill" style="flex: 1; min-width: 140px; padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.85rem; background: var(--bg-card);">
-              <input type="radio" name="tankerPrintScale" value="compact" />
-              <span><strong>مدمج لصفحة واحدة (85%)</strong></span>
-            </label>
-            <label class="radio-pill" style="flex: 1; min-width: 140px; padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.85rem; background: var(--bg-card);">
-              <input type="radio" name="tankerPrintScale" value="large" />
-              <span><strong>115% كبير</strong></span>
-            </label>
+        <div class="erp-form-row erp-form-row-last">
+          <div class="erp-row-label">بيانات الترويسة</div>
+          <div class="erp-row-control">
+            <div class="erp-two-cols" style="margin-bottom: 10px;">
+              <div>
+                <label for="tankerPrintVoucherRefInput" class="erp-field-sublabel">رقم السند</label>
+                <input type="text" id="tankerPrintVoucherRefInput" class="input-control erp-input" value="DSL-202611-001" />
+              </div>
+              <div>
+                <label for="tankerPrintCopyDestInput" class="erp-field-sublabel">نسخة السند</label>
+                <input type="text" id="tankerPrintCopyDestInput" class="input-control erp-input" value="الأصل - قسم الحسابات والمشاريع" />
+              </div>
+            </div>
+            <div class="erp-checks-inline">
+              <label class="erp-check"><input type="checkbox" id="chkPrintKpiStrip" checked /><span>شريط الملخص</span></label>
+              <label class="erp-check"><input type="checkbox" id="chkPrintTafqeet" checked /><span>التفقيط بالحروف</span></label>
+              <label class="erp-check"><input type="checkbox" id="chkPrintSignatures" checked /><span>التوقيعات والختم</span></label>
+            </div>
           </div>
         </div>
-
       </div>
-      <div class="modal-btn-row" style="margin-top: 14px; display: flex; justify-content: flex-end; gap: 10px;">
-        <button type="button" id="btnCancelTankerPrintModal" class="btn btn-outline" style="min-width: 100px;">إلغاء</button>
-        <button type="button" id="btnExecuteCustomPrint" class="btn btn-primary" style="padding: 8px 24px; font-weight: 800; font-size: 1rem;">
-          🖨️ بدء الطباعة الآن (Print Now)
-        </button>
+
+      <div class="erp-dialog-footer">
+        <button type="button" id="btnCancelTankerPrintModal" class="erp-btn-cancel">إلغاء</button>
+        <button type="button" id="btnExecuteCustomPrint" class="erp-btn-submit">طباعة الكشف</button>
       </div>
     </div>
   </div>
 
   <!-- Universal Bilingual Corporate Print Modal (Tabs 1 to 8) -->
   <div id="universalPrintModal" class="modal-overlay hidden no-print" role="dialog" aria-labelledby="universalPrintModalTitle" aria-modal="true">
-    <div class="modal-card" style="max-width: 660px; width: 95%;">
-      <div class="modal-header" style="background: linear-gradient(135deg, #0f172a, #1e3a8a); color: #fff;">
-        <h3 id="universalPrintModalTitle" style="margin: 0; color: #fff;">🖨️ إعدادات الطباعة الرسمية — عربي / English</h3>
-        <button type="button" id="btnCloseUniversalPrintModal" class="modal-close-btn" style="color: #fff;" aria-label="إغلاق">✕</button>
+    <div class="modal-card erp-dialog" style="max-width: 600px; width: 95%;">
+      <div class="erp-dialog-header">
+        <div>
+          <h3 id="universalPrintModalTitle" class="erp-dialog-title">إعدادات طباعة الكشف</h3>
+          <p id="universalPrintReportBadge" class="erp-dialog-subtitle">-</p>
+        </div>
+        <button type="button" id="btnCloseUniversalPrintModal" class="modal-close-btn erp-dialog-close" aria-label="إغلاق">✕</button>
       </div>
-      <div class="modal-body" style="max-height: 78vh; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-top: 14px;">
 
-        <!-- Report Target Summary Banner -->
-        <div id="universalPrintReportBadge" style="background: #eff6ff; border: 1.5px solid #bfdbfe; border-radius: 8px; padding: 10px 14px; color: #1e3a8a; font-weight: 800; font-size: 0.96rem;">
-          📄 التقرير المحدد للطباعة: -
-        </div>
-
-        <!-- SECTION 1: Print Language (Arabic vs English) -->
-        <div style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1.5px solid var(--primary);">
-          <strong style="color: var(--text-color); font-size: 1rem; display: block; margin-bottom: 8px;">🌐 1. اختر لغة التقرير المطبوع (Print Language):</strong>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
-            <label class="radio-pill univ-lang-option" style="padding: 10px 14px; border: 2px solid var(--border-color); border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 8px; background: var(--bg-card);">
-              <input type="radio" name="univPrintLang" value="ar" checked style="width: 18px; height: 18px;" />
-              <div>
-                <strong style="display: block; font-size: 0.98rem;">🇸🇦 العربية (Arabic - RTL)</strong>
-                <small class="text-muted">ترويسة وجداول وتفقيط رسمي بالعربي</small>
-              </div>
-            </label>
-            <label class="radio-pill univ-lang-option" style="padding: 10px 14px; border: 2px solid var(--border-color); border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 8px; background: var(--bg-card);">
-              <input type="radio" name="univPrintLang" value="en" style="width: 18px; height: 18px;" />
-              <div>
-                <strong style="display: block; font-size: 0.98rem;">🇬🇧 الإنجليزية (English - LTR)</strong>
-                <small class="text-muted">Full English corporate statement & names</small>
-              </div>
-            </label>
+      <div class="erp-dialog-body">
+        <div class="erp-form-row">
+          <div class="erp-row-label">لغة الطباعة</div>
+          <div class="erp-row-control">
+            <div class="erp-choice-group">
+              <label class="erp-choice">
+                <input type="radio" name="univPrintLang" value="ar" checked />
+                <span>العربية</span>
+              </label>
+              <label class="erp-choice">
+                <input type="radio" name="univPrintLang" value="en" />
+                <span>English</span>
+              </label>
+            </div>
           </div>
         </div>
 
-        <!-- SECTION 2: Page Orientation -->
-        <div style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border-color);">
-          <strong style="color: var(--text-color); font-size: 0.95rem; display: block; margin-bottom: 8px;">📄 2. اتجاه الورقة (Page Orientation):</strong>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
-            <label class="radio-pill" style="padding: 8px 12px; border: 1.5px solid var(--border-color); border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 8px; background: var(--bg-card);">
-              <input type="radio" name="univPrintOrientation" value="portrait" checked />
-              <span><strong>📄 عمودي (A4 Portrait)</strong></span>
-            </label>
-            <label class="radio-pill" style="padding: 8px 12px; border: 1.5px solid var(--border-color); border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 8px; background: var(--bg-card);">
-              <input type="radio" name="univPrintOrientation" value="landscape" />
-              <span><strong>🖼️ أفقي عريض (A4 Landscape)</strong></span>
-            </label>
+        <div id="univSortOrderRow" class="erp-form-row hidden">
+          <div class="erp-row-label">ترتيب التواريخ</div>
+          <div class="erp-row-control">
+            <div class="erp-choice-group">
+              <label class="erp-choice">
+                <input type="radio" name="univPrintSortOrder" value="asc" checked />
+                <span>من أول الشهر (1 ← 30)</span>
+              </label>
+              <label class="erp-choice">
+                <input type="radio" name="univPrintSortOrder" value="desc" />
+                <span>من آخر الشهر (30 ← 1)</span>
+              </label>
+            </div>
           </div>
         </div>
 
-        <!-- SECTION 3 (Contextual for Tab 1 Daily): Active vs Full Roster -->
-        <div id="univDailyScopeSection" class="hidden" style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border-color);">
-          <strong style="color: var(--text-color); font-size: 0.95rem; display: block; margin-bottom: 8px;">👥 3. نطاق الأسماء في كشف اليومية (Daily Rows Scope):</strong>
-          <div style="display: flex; flex-direction: column; gap: 8px;">
-            <label class="radio-pill" style="padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 8px; background: var(--bg-card);">
-              <input type="radio" name="univDailyScope" value="active" checked />
-              <span><strong>✅ الحركات النشطة اليوم فقط</strong> (من استلم نقدية أو قدم فاتورة أو ملاحظة اليوم)</span>
-            </label>
-            <label class="radio-pill" style="padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 8px; background: var(--bg-card);">
-              <input type="radio" name="univDailyScope" value="all" />
-              <span><strong>📋 القائمة الكاملة</strong> (طباعة جميع الأسماء حسب الفلتر الحالي شاملة الخانات الفارغة)</span>
-            </label>
+        <div class="erp-form-row">
+          <div class="erp-row-label">اتجاه الورقة</div>
+          <div class="erp-row-control">
+            <div class="erp-choice-group">
+              <label class="erp-choice">
+                <input type="radio" name="univPrintOrientation" value="portrait" checked />
+                <span>عمودي (A4)</span>
+              </label>
+              <label class="erp-choice">
+                <input type="radio" name="univPrintOrientation" value="landscape" />
+                <span>أفقي عريض (A4)</span>
+              </label>
+            </div>
           </div>
         </div>
 
-        <!-- SECTION 4: Font Size & Density -->
-        <div style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border-color);">
-          <strong style="color: var(--text-color); font-size: 0.95rem; display: block; margin-bottom: 6px;">📐 مقاس وحجم الخط للطباعة (Scale / Density):</strong>
-          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-            <label class="radio-pill" style="flex: 1; min-width: 135px; padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.88rem; background: var(--bg-card);">
-              <input type="radio" name="univPrintScale" value="normal" checked />
-              <span><strong>قياسي (100%)</strong></span>
-            </label>
-            <label class="radio-pill" style="flex: 1; min-width: 135px; padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.88rem; background: var(--bg-card);">
-              <input type="radio" name="univPrintScale" value="compact" />
-              <span><strong>مدمج لصفحة واحدة (85%)</strong></span>
-            </label>
-            <label class="radio-pill" style="flex: 1; min-width: 135px; padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.88rem; background: var(--bg-card);">
-              <input type="radio" name="univPrintScale" value="large" />
-              <span><strong>115% كبير</strong></span>
-            </label>
+        <div id="univDailyScopeSection" class="erp-form-row hidden">
+          <div class="erp-row-label">نطاق الأسماء</div>
+          <div class="erp-row-control">
+            <div class="erp-choice-group">
+              <label class="erp-choice">
+                <input type="radio" name="univDailyScope" value="active" checked />
+                <span>الحركات النشطة اليوم فقط</span>
+              </label>
+              <label class="erp-choice">
+                <input type="radio" name="univDailyScope" value="all" />
+                <span>القائمة الكاملة</span>
+              </label>
+            </div>
           </div>
         </div>
 
-        <!-- SECTION 5: Official Header, Tafqeet & Approvals -->
-        <div style="background: var(--bg-hover); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border-color);">
-          <strong style="color: var(--text-color); font-size: 0.95rem; display: block; margin-bottom: 8px;">✍️ العناصر الرسمية في الورقة المطبوعة:</strong>
-          <div style="display: flex; gap: 16px; flex-wrap: wrap;">
-            <label class="checkbox-label" style="font-size: 0.88rem; cursor: pointer;">
+        <div class="erp-form-row">
+          <div class="erp-row-label">مقاس وحجم الخط</div>
+          <div class="erp-row-control">
+            <div class="erp-choice-group">
+              <label class="erp-choice">
+                <input type="radio" name="univPrintScale" value="normal" checked />
+                <span>100% قياسي</span>
+              </label>
+              <label class="erp-choice">
+                <input type="radio" name="univPrintScale" value="compact" />
+                <span>85% مدمج</span>
+              </label>
+              <label class="erp-choice">
+                <input type="radio" name="univPrintScale" value="large" />
+                <span>115% كبير</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="erp-form-row erp-form-row-last">
+          <div class="erp-row-label">محتويات السند</div>
+          <div class="erp-row-control erp-checks-inline">
+            <label class="erp-check">
               <input type="checkbox" id="chkUnivPrintKpis" checked />
-              <span>شريط ملخص الأرقام (Summary Strip)</span>
+              <span>شريط الملخص</span>
             </label>
-            <label class="checkbox-label" style="font-size: 0.88rem; cursor: pointer;">
+            <label class="erp-check">
               <input type="checkbox" id="chkUnivPrintTafqeet" checked />
-              <span>التفقيط بالحروف (Amount in Words)</span>
+              <span>التفقيط بالحروف</span>
             </label>
-            <label class="checkbox-label" style="font-size: 0.88rem; cursor: pointer;">
+            <label class="erp-check">
               <input type="checkbox" id="chkUnivPrintSignatures" checked />
-              <span>مربعات التوقيع والختم الرسمي (Signatures & Seal)</span>
+              <span>التوقيعات والختم</span>
             </label>
           </div>
         </div>
-
       </div>
-      <div class="modal-btn-row" style="padding: 12px 18px 16px; display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--border-color);">
-        <button type="button" id="btnCancelUniversalPrintModal" class="btn btn-outline" style="min-width: 100px;">إلغاء</button>
-        <button type="button" id="btnExecuteUniversalPrint" class="btn btn-primary" style="padding: 9px 26px; font-weight: 800; font-size: 1.02rem;">
-          🖨️ بدء الطباعة الآن (Print Now)
-        </button>
+
+      <div class="erp-dialog-footer">
+        <button type="button" id="btnCancelUniversalPrintModal" class="erp-btn-cancel">إلغاء</button>
+        <button type="button" id="btnExecuteUniversalPrint" class="erp-btn-submit">طباعة الكشف</button>
       </div>
     </div>
   </div>
@@ -2462,6 +2457,6 @@
   <!-- Toast Notification -->
   <div id="toastContainer" class="toast-container no-print"></div>
 
-  <script src="app.js?v=20261207_bilingual_print"></script>
+  <script src="app.js?v=20261208_erp_clean"></script>
 </body>
 </html>

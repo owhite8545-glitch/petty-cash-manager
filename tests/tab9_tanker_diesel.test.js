@@ -512,6 +512,29 @@ test('createCleanData starts with zero mock projects and loadState auto-purges u
   assert.ok(state.data.projectsList.includes('مشروع حقيقي مخصص'), 'User-created custom project must be preserved');
 });
 
+test('getTankerDeliveries defaults to chronological ascending order (1 -> 30) and supports desc override', () => {
+  state.data = createCleanData();
+  state.tankerSortOrder = 'asc';
+  addTankerDelivery({ date: '2026-11-30', project: 'DUKHAN', liters: 1000, amount: 2250, invoiceNo: 'INV-30' });
+  addTankerDelivery({ date: '2026-11-28', project: 'DUKHAN', liters: 1000, amount: 2250, invoiceNo: 'INV-28' });
+  addTankerDelivery({ date: '2026-11-01', project: 'DUKHAN', liters: 1000, amount: 2250, invoiceNo: 'INV-01' });
+  addTankerDelivery({ date: '2026-11-15', project: 'DUKHAN', liters: 1000, amount: 2250, invoiceNo: 'INV-15' });
+
+  const ascList = getTankerDeliveries({ periodFilter: 'm-11' });
+  assert.deepStrictEqual(
+    ascList.map(d => d.date),
+    ['2026-11-01', '2026-11-15', '2026-11-28', '2026-11-30'],
+    'Default order must be chronological ascending from start of month (1 -> 30)'
+  );
+
+  const descList = getTankerDeliveries({ periodFilter: 'm-11', sortOrder: 'desc' });
+  assert.deepStrictEqual(
+    descList.map(d => d.date),
+    ['2026-11-30', '2026-11-28', '2026-11-15', '2026-11-01'],
+    'Explicit sortOrder: desc must return newest-first (30 -> 1)'
+  );
+});
+
 console.log('\n================================================================');
 console.log(`🏁 TAB 9 TEST RESULTS: ${passed} / ${total} TESTS PASSED (100%)`);
 console.log('✅ ALL TANKER DIESEL & PROJECT FUEL ALLOCATION TESTS SUCCEEDED!');

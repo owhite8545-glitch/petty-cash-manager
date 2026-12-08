@@ -93,8 +93,10 @@ const state = {
   tankerSearch: '',
   tankerProjectFilter: 'all',
   tankerPeriodFilter: 'all',
+  tankerSortOrder: 'asc',
   editingTankerDeliveryId: null,
   printLang: 'ar',
+  printSortOrder: 'asc',
   voucherLang: 'ar',
   voucherPersonId: null,
   replenishmentLang: 'ar',
@@ -3276,7 +3278,7 @@ function renderCustodyTab() {
   const tbodyReceipts = document.getElementById('custodyReceiptsBody');
   if (tbodyReceipts) {
     tbodyReceipts.innerHTML = '';
-    const sortedYearReceipts = [...yRecList].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const sortedYearReceipts = [...yRecList].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 
     if (sortedYearReceipts.length === 0) {
       tbodyReceipts.innerHTML = `
@@ -3362,7 +3364,7 @@ function renderCustodyTab() {
   const tbodySettlements = document.getElementById('custodySettlementsBody');
   if (tbodySettlements) {
     tbodySettlements.innerHTML = '';
-    const sortedYearSettlements = [...ySetList].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const sortedYearSettlements = [...ySetList].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 
     if (sortedYearSettlements.length === 0) {
       tbodySettlements.innerHTML = `
@@ -3770,7 +3772,7 @@ function renderSafeTab() {
         </tr>
       `;
     } else {
-      fin.withdrawalsList.sort((a, b) => b.date.localeCompare(a.date));
+      fin.withdrawalsList.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
       fin.withdrawalsList.forEach((w, idx) => {
         const tr = document.createElement('tr');
         
@@ -3818,7 +3820,7 @@ function renderSafeTab() {
   const tbodyInvoices = document.getElementById('safeInvoicesBody');
   if (tbodyInvoices) {
     tbodyInvoices.innerHTML = '';
-    const sortedInvoices = [...(fin.allPeriodInvoicesList || fin.periodInvoicesList)].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const sortedInvoices = [...(fin.allPeriodInvoicesList || fin.periodInvoicesList)].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 
     if (sortedInvoices.length === 0) {
       tbodyInvoices.innerHTML = `
@@ -5416,6 +5418,7 @@ function getTankerDeliveries(options = {}) {
   const period = options.periodFilter || state.tankerPeriodFilter || 'current';
   const project = options.projectFilter || state.tankerProjectFilter || 'all';
   const search = (options.search !== undefined ? options.search : (state.tankerSearch || '')).trim().toLowerCase();
+  const sortOrder = options.sortOrder || state.tankerSortOrder || 'asc';
 
   return deliveries.filter(item => {
     // Period filter
@@ -5454,7 +5457,12 @@ function getTankerDeliveries(options = {}) {
     }
 
     return true;
-  }).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
+  }).sort((a, b) => {
+    if (sortOrder === 'desc') {
+      return (b.date || '').localeCompare(a.date || '') || String(b.createdAt || b.id || '').localeCompare(String(a.createdAt || a.id || ''));
+    }
+    return (a.date || '').localeCompare(b.date || '') || String(a.createdAt || a.id || '').localeCompare(String(b.createdAt || b.id || ''));
+  });
 }
 
 function calculateTankerKpis(deliveries = []) {
@@ -6090,6 +6098,17 @@ function renderTankerTab() {
     prjFilterSelect.innerHTML = optionsHtml;
   }
 
+  const lblSortOrder = document.getElementById('lblTankerSortOrder');
+  if (lblSortOrder) lblSortOrder.textContent = isEn ? 'Order:' : 'الترتيب:';
+  const sortOrderSelect = document.getElementById('tankerSortOrder');
+  if (sortOrderSelect) {
+    const curSort = state.tankerSortOrder || 'asc';
+    sortOrderSelect.innerHTML = `
+      <option value="asc" ${curSort !== 'desc' ? 'selected' : ''}>${isEn ? '1 → 30 (Start of Month First)' : 'من أول الشهر (1 ← 30)'}</option>
+      <option value="desc" ${curSort === 'desc' ? 'selected' : ''}>${isEn ? '30 → 1 (Newest First)' : 'من آخر الشهر (30 ← 1)'}</option>
+    `;
+  }
+
   // 3. Update Project Breakdown List
   const lblBreakdown = document.getElementById('lblTankerBreakdownTitle');
   if (lblBreakdown) {
@@ -6139,7 +6158,9 @@ function renderTankerTab() {
       byDateMap[dk].liters += (Number(item.liters) || 0);
       byDateMap[dk].amountCents += toCents(item.amount || 0);
     });
-    const dailyGroups = Object.values(byDateMap).sort((a, b) => b.date.localeCompare(a.date));
+    const dailyGroups = Object.values(byDateMap).sort((a, b) =>
+      state.tankerSortOrder === 'desc' ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date)
+    );
     if (dailyGroups.length === 0) {
       dailyTotalsWrap.classList.add('hidden');
       dailyTotalsList.innerHTML = '';
@@ -6529,9 +6550,18 @@ function openTankerPrintModal() {
     let optionsHtml = `<option value="all">${isEn ? 'All Projects & Sites (Comprehensive Statement)' : 'كافة المشاريع والمواقع (تقرير شامل)'}</option>`;
     allProjects.forEach(p => {
       const selected = (p === state.tankerProjectFilter && p !== 'all') ? 'selected' : '';
-      optionsHtml += `<option value="${escapeHtml(p)}" ${selected}>🏗️ ${escapeHtml(p)}</option>`;
+      optionsHtml += `<option value="${escapeHtml(p)}" ${selected}>${escapeHtml(p)}</option>`;
     });
     prjSelect.innerHTML = optionsHtml;
+  }
+
+  // 1b. Set chronological sort radios (default: ascending 1 -> 30 per father's workflow)
+  const curTankerSort = state.tankerSortOrder || 'asc';
+  const radSortAsc = document.querySelector('input[name="tankerPrintSortOrder"][value="asc"]');
+  const radSortDesc = document.querySelector('input[name="tankerPrintSortOrder"][value="desc"]');
+  if (radSortAsc && radSortDesc) {
+    radSortAsc.checked = curTankerSort !== 'desc';
+    radSortDesc.checked = curTankerSort === 'desc';
   }
 
   // 2. Set period select to active state filter
@@ -6589,6 +6619,7 @@ function executeCustomTankerPrint() {
   // Read options from modal
   const orientation = document.querySelector('input[name="tankerPrintOrientation"]:checked')?.value || 'landscape';
   const printLang = document.querySelector('input[name="tankerPrintLang"]:checked')?.value || 'ar';
+  const printSortOrder = document.querySelector('input[name="tankerPrintSortOrder"]:checked')?.value || 'asc';
   const scale = document.querySelector('input[name="tankerPrintScale"]:checked')?.value || 'normal';
   const selectedProject = document.getElementById('tankerPrintScopeProject')?.value || 'all';
   const selectedPeriod = document.getElementById('tankerPrintScopePeriod')?.value || 'all';
@@ -6614,12 +6645,14 @@ function executeCustomTankerPrint() {
   const origPrj = state.tankerProjectFilter;
   const origPer = state.tankerPeriodFilter;
   const origSearch = state.tankerSearch;
+  const origSort = state.tankerSortOrder;
 
   // Temporarily apply print scope filters
   state.tankerLang = printLang;
   state.tankerProjectFilter = selectedProject;
   state.tankerPeriodFilter = selectedPeriod;
   state.tankerSearch = '';
+  state.tankerSortOrder = printSortOrder;
 
   renderTankerTab();
 
@@ -6678,6 +6711,7 @@ function executeCustomTankerPrint() {
     state.tankerProjectFilter = origPrj;
     state.tankerPeriodFilter = origPer;
     state.tankerSearch = origSearch;
+    state.tankerSortOrder = origSort;
     renderTankerTab();
     window.removeEventListener('afterprint', cleanupAfterPrint);
   };
@@ -6983,7 +7017,8 @@ function exportCurrentViewToExcel() {
 
     csvRows.push(['=== 2. الفواتير المسلّمة للخزنة ===']);
     csvRows.push(['م', 'التاريخ', 'المبلغ (ر.ق)', 'رقم الفاتورة/المرجع', 'البيان', 'الحالة']);
-    const safeInvs = isYear ? getSafeInvoicesForYear(state.year) : getSafeInvoicesForMonth(state.year, targetM);
+    const safeInvs = [...(isYear ? getSafeInvoicesForYear(state.year) : getSafeInvoicesForMonth(state.year, targetM))]
+      .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
     let totalICents = 0;
     safeInvs.forEach((inv, idx) => {
       const isRev = inv.status === 'reversed';
@@ -7760,7 +7795,7 @@ function buildCorporatePrintDocumentHtml(reportType, lang = 'ar', options = {}) 
         </tr>
       `;
     } else {
-      rows.forEach((r, idx) => {
+      const computedRows = rows.map(r => {
         const cC = toCents(r.cash);
         const iC = toCents(r.invoice);
         const retC = toCents(r.returnedCash);
@@ -7785,7 +7820,11 @@ function buildCorporatePrintDocumentHtml(reportType, lang = 'ar', options = {}) 
           ? `${r.d} ${ENGLISH_MONTHS[r.m]} ${r.y}`
           : `${r.d} ${ARABIC_MONTHS[r.m]} ${r.y}`;
         const noteFmt = r.note ? (isEn ? translateFinancialTextToEnglish(r.note) : r.note) : '-';
+        return { r, dateFmt, noteFmt, balTxt, balCls };
+      });
 
+      const orderedRows = options.sortOrder === 'desc' ? [...computedRows].reverse() : computedRows;
+      orderedRows.forEach(({ r, dateFmt, noteFmt, balTxt, balCls }, idx) => {
         ledgerRowsHtml += `
           <tr>
             <td style="text-align: center; font-weight: 700;">${idx + 1}</td>
@@ -8141,8 +8180,13 @@ function buildCorporatePrintDocumentHtml(reportType, lang = 'ar', options = {}) 
   // 7. TAB 7: COMPANY CUSTODY FUND & SAFE RECONCILIATION
   // --------------------------------------------------------------------------
   if (reportType === 'custody') {
-    const yRecList = [...getCustodyReceiptsForYear(state.year)].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    const ySetList = [...getCustodySettlementsForYear(state.year)].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const isDescCustody = options.sortOrder === 'desc';
+    const yRecList = [...getCustodyReceiptsForYear(state.year)].sort((a, b) =>
+      isDescCustody ? (b.date || '').localeCompare(a.date || '') : (a.date || '').localeCompare(b.date || '')
+    );
+    const ySetList = [...getCustodySettlementsForYear(state.year)].sort((a, b) =>
+      isDescCustody ? (b.date || '').localeCompare(a.date || '') : (a.date || '').localeCompare(b.date || '')
+    );
     const yearReceived = fromCents(yRecList.reduce((acc, r) => acc + toCents(r.amount), 0));
     const yearSettled = fromCents(ySetList.reduce((acc, s) => acc + toCents(s.amount), 0));
     const companyBalance = subMoney(yearReceived, yearSettled);
@@ -8316,8 +8360,13 @@ function buildCorporatePrintDocumentHtml(reportType, lang = 'ar', options = {}) 
     const isYearScope = !!state.safeShowYear;
     const targetM = state.safeMonth || state.month;
     const fin = getSafeTabFinancials(state.year, targetM, isYearScope);
-    const withdrawals = [...(fin.withdrawalsList || [])].sort((a, b) => b.date.localeCompare(a.date));
-    const invoices = [...(fin.allPeriodInvoicesList || fin.periodInvoicesList || [])].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const isDescSafe = options.sortOrder === 'desc';
+    const withdrawals = [...(fin.withdrawalsList || [])].sort((a, b) =>
+      isDescSafe ? (b.date || '').localeCompare(a.date || '') : (a.date || '').localeCompare(b.date || '')
+    );
+    const invoices = [...(fin.allPeriodInvoicesList || fin.periodInvoicesList || [])].sort((a, b) =>
+      isDescSafe ? (b.date || '').localeCompare(a.date || '') : (a.date || '').localeCompare(b.date || '')
+    );
 
     const headerHtml = buildCorporateHeaderHtml({
       isEn,
@@ -8730,7 +8779,20 @@ function openUniversalPrintModal(targetTab) {
   const meta = getTabReportMeta(tabId, false);
   const badgeEl = document.getElementById('universalPrintReportBadge');
   if (badgeEl) {
-    badgeEl.textContent = `📄 التقرير المحدد للطباعة: ${meta.badgeAr}`;
+    badgeEl.textContent = meta.badgeAr;
+  }
+
+  // Pre-select chronological sort order (default: ascending 1 -> 30)
+  const defaultSort = state.printSortOrder || 'asc';
+  const radSortAsc = document.querySelector('input[name="univPrintSortOrder"][value="asc"]');
+  const radSortDesc = document.querySelector('input[name="univPrintSortOrder"][value="desc"]');
+  if (radSortAsc && radSortDesc) {
+    radSortAsc.checked = defaultSort !== 'desc';
+    radSortDesc.checked = defaultSort === 'desc';
+  }
+  const sortOrderRow = document.getElementById('univSortOrderRow');
+  if (sortOrderRow) {
+    sortOrderRow.classList.toggle('hidden', !['person', 'custody', 'safe'].includes(tabId));
   }
 
   // Pre-select default language (uses Tab 3's active language when on dispatch, otherwise remembered state.printLang)
@@ -8774,6 +8836,7 @@ function executeUniversalPrint() {
   const tabId = state.universalPrintTargetTab || state.activeTab || 'daily';
   const lang = document.querySelector('input[name="univPrintLang"]:checked')?.value || 'ar';
   const orientation = document.querySelector('input[name="univPrintOrientation"]:checked')?.value || getTabReportMeta(tabId, lang === 'en').defaultOrientation;
+  const sortOrder = document.querySelector('input[name="univPrintSortOrder"]:checked')?.value || 'asc';
   const scale = document.querySelector('input[name="univPrintScale"]:checked')?.value || 'normal';
   const dailyScope = document.querySelector('input[name="univDailyScope"]:checked')?.value || 'active';
   const showKpis = document.getElementById('chkUnivPrintKpis')?.checked ?? true;
@@ -8781,10 +8844,12 @@ function executeUniversalPrint() {
   const showSignatures = document.getElementById('chkUnivPrintSignatures')?.checked ?? true;
 
   state.printLang = lang;
+  state.printSortOrder = sortOrder;
   closeUniversalPrintModal();
 
   executeCorporateMountPrint(tabId, lang, {
     orientation,
+    sortOrder,
     scale,
     dailyScope,
     showKpis,
@@ -9928,6 +9993,10 @@ function bindEvents() {
     state.tankerPeriodFilter = e.target.value;
     renderTankerTab();
   });
+  document.getElementById('tankerSortOrder')?.addEventListener('change', (e) => {
+    state.tankerSortOrder = e.target.value || 'asc';
+    renderTankerTab();
+  });
   document.getElementById('tankerSearchInput')?.addEventListener('input', (e) => {
     state.tankerSearch = e.target.value.trim().toLowerCase();
     renderTankerTab();
@@ -9941,11 +10010,14 @@ function bindEvents() {
   document.getElementById('btnResetTankerFilters')?.addEventListener('click', () => {
     state.tankerProjectFilter = 'all';
     state.tankerPeriodFilter = 'all';
+    state.tankerSortOrder = 'asc';
     state.tankerSearch = '';
     const prj = document.getElementById('tankerProjectFilter');
     if (prj) prj.value = 'all';
     const per = document.getElementById('tankerPeriodFilter');
     if (per) per.value = 'all';
+    const srt = document.getElementById('tankerSortOrder');
+    if (srt) srt.value = 'asc';
     const inp = document.getElementById('tankerSearchInput');
     if (inp) inp.value = '';
     renderTankerTab();

@@ -209,6 +209,54 @@ runTest('[Test 26] Tab 8 Safe Print reconciles Prior Opening (+15,000), Nov With
   assert(htmlEn.includes('Reversed'), 'Must mark reversed invoice clearly');
 });
 
+runTest('[Test 27] Statements (Safe, Custody, Person) sort chronologically ascending (1 -> 30) by default and support desc override', () => {
+  // 1) Safe invoices already have 2026-11-11 and 2026-11-05
+  const safeAsc = app.buildCorporatePrintDocumentHtml('safe', 'ar', {});
+  assert(
+    safeAsc.indexOf('2026-11-05') < safeAsc.indexOf('2026-11-11'),
+    'Safe print must list 2026-11-05 before 2026-11-11 by default (1 -> 30)'
+  );
+  const safeDesc = app.buildCorporatePrintDocumentHtml('safe', 'ar', { sortOrder: 'desc' });
+  assert(
+    safeDesc.indexOf('2026-11-11') < safeDesc.indexOf('2026-11-05'),
+    'Safe print with sortOrder:desc must list 2026-11-11 before 2026-11-05 (30 -> 1)'
+  );
+
+  // 2) Custody receipts with out-of-order dates
+  app.state.data.custodyReceipts.push({
+    id: 'cr_late',
+    date: '2026-11-25',
+    amount: 10000,
+    ref: 'شيك رقم 9999',
+    note: 'دفعة نهاية الشهر'
+  });
+  const custodyAsc = app.buildCorporatePrintDocumentHtml('custody', 'ar', {});
+  assert(
+    custodyAsc.indexOf('2026-11-01') < custodyAsc.indexOf('2026-11-25'),
+    'Custody print must list 2026-11-01 before 2026-11-25 by default (1 -> 30)'
+  );
+  const custodyDesc = app.buildCorporatePrintDocumentHtml('custody', 'ar', { sortOrder: 'desc' });
+  assert(
+    custodyDesc.indexOf('2026-11-25') < custodyDesc.indexOf('2026-11-01'),
+    'Custody print with sortOrder:desc must list 2026-11-25 before 2026-11-01 (30 -> 1)'
+  );
+
+  // 3) Person ledger with earlier and later November entries (formatted as "3 نوفمبر 2026" and "12 نوفمبر 2026")
+  app.state.data.entries['2026-11-03'] = {
+    p_82: { cash: 2000, invoice: 500, returnedCash: 0, note: 'دفعة أول الشهر' }
+  };
+  const personAsc = app.buildCorporatePrintDocumentHtml('person', 'ar', {});
+  assert(
+    personAsc.indexOf('3 نوفمبر 2026') > 0 && personAsc.indexOf('3 نوفمبر 2026') < personAsc.indexOf('12 نوفمبر 2026'),
+    'Person print must list 3 نوفمبر 2026 before 12 نوفمبر 2026 by default (1 -> 30)'
+  );
+  const personDesc = app.buildCorporatePrintDocumentHtml('person', 'ar', { sortOrder: 'desc' });
+  assert(
+    personDesc.indexOf('12 نوفمبر 2026') > 0 && personDesc.indexOf('12 نوفمبر 2026') < personDesc.indexOf('3 نوفمبر 2026'),
+    'Person print with sortOrder:desc must list 12 نوفمبر 2026 before 3 نوفمبر 2026 (30 -> 1)'
+  );
+});
+
 console.log('\n================================================================');
 console.log(`🏁 BILINGUAL PRINT AUDIT RESULTS: ${passed} / ${passed + failed} TESTS PASSED (100%)`);
 console.log('================================================================');

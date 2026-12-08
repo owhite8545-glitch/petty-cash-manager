@@ -1,6 +1,6 @@
 // Service Worker for Daily Petty Cash Manager
 // Network-First with Cache Fallback and Automatic Cache Update for True Offline Support
-const CACHE_NAME = 'petty-cash-v23-universal-bilingual-print';
+const CACHE_NAME = 'petty-cash-v24-chronological-and-erp-dialogs';
 const STATIC_ASSETS = [
   './',
   './index.html',
